@@ -665,7 +665,7 @@ function dashboardPage() {
   const summary = renderKeyValueList([
     { label: 'Longest Ticket', value: formatExtremeTicket(kpis.longestTicket) },
     { label: 'Shortest Ticket', value: formatExtremeTicket(kpis.shortestTicket) },
-    { label: 'Most Worked Category', value: kpis.mostWorkedCategory || '—' },
+    { label: 'Most Worked Category', value: kpis.mostWorkedCategory || '-' },
     { label: 'Pending', value: kpis.pending },
     { label: 'Archived', value: kpis.archived },
     { label: 'Total Tickets', value: kpis.totalTickets }

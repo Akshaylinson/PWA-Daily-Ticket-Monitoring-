@@ -8,14 +8,20 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml" />
   <title>Employee Work Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
       theme: {
         extend: {
+          fontFamily: {
+            sans: ['Inter', 'Segoe UI', 'system-ui', 'sans-serif']
+          },
           colors: {
             ink: {
-              50: '#f8fafc',
+              50:  '#f8fafc',
               100: '#f1f5f9',
               200: '#e2e8f0',
               300: '#cbd5e1',
@@ -25,11 +31,29 @@
               700: '#334155',
               800: '#1e293b',
               900: '#0f172a'
+            },
+            teal: {
+              50:  '#f0fdfa',
+              100: '#ccfbf1',
+              200: '#99f6e4',
+              300: '#5eead4',
+              400: '#2dd4bf',
+              500: '#14b8a6',
+              600: '#0d9488',
+              700: '#0f766e',
+              800: '#115e59',
+              900: '#134e4a'
             }
           },
           boxShadow: {
-            soft: '0 20px 60px rgba(15, 23, 42, 0.08)',
-            float: '0 12px 30px rgba(15, 23, 42, 0.10)'
+            soft:  '0 4px 24px rgba(15, 23, 42, 0.08)',
+            float: '0 8px 32px rgba(15, 23, 42, 0.10)',
+            card:  '0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04)'
+          },
+          borderRadius: {
+            '2xl': '1rem',
+            '3xl': '1.25rem',
+            '4xl': '1.5rem'
           }
         }
       }
