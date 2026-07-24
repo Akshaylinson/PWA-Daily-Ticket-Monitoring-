@@ -1,0 +1,1352 @@
+import { APP_NAME, CATEGORIES, DEFAULT_SETTINGS, PRIORITIES, ROUTES, STATUSES, STORES } from './constants.js';
+import { openDB, getAll, getSettingsMap, put, clear, upsertSettings } from './db.js';
+import {
+  archiveTicket,
+  completeTicket,
+  createTicket,
+  deleteTicket,
+  duplicateForTomorrow,
+  getHistoryEntries,
+  getTicket,
+  listTickets,
+  normalizeTicket,
+  pauseTicket,
+  replaceAllHistory,
+  replaceAllTickets,
+  resumeTicket,
+  startTicket,
+  updateTicket,
+  addHistoryEntry
+} from './ticketManager.js';
+import { buildAnalytics, buildStatisticsExport, formatExtremeTicket } from './analytics.js';
+import { destroyAllCharts, renderCharts } from './chartManager.js';
+import { exportPackage } from './exportManager.js';
+import { importPackage } from './importManager.js';
+import {
+  escapeHtml,
+  formatDate,
+  formatDateTime,
+  formatMinutes,
+  formatHours,
+  hashPassword,
+  normalizeText,
+  randomSalt,
+  todayISO,
+  tomorrowISO
+} from './utils.js';
+import {
+  renderAppShell,
+  renderAuthScreen,
+  renderBadgeSet,
+  renderButton,
+  renderEmptyState,
+  renderInlineNote,
+  renderKeyValueList,
+  renderLabelValue,
+  renderModal,
+  renderPillGroup,
+  renderPrimaryButton,
+  renderSearchBar,
+  renderSection,
+  renderStatCards,
+  renderTable,
+  renderToast,
+  renderWorkDuration,
+  statusPill
+} from './ui.js';
+
+const root = document.getElementById('app');
+
+const state = {
+  authenticated: false,
+  profile: null,
+  settings: { ...DEFAULT_SETTINGS },
+  tickets: [],
+  history: [],
+  analytics: buildAnalytics([], DEFAULT_SETTINGS),
+  route: 'dashboard',
+  filters: {
+    search: '',
+    status: 'All',
+    priority: 'All',
+    category: 'All',
+    sort: 'latest'
+  },
+  historyFilters: {
+    search: '',
+    status: 'All',
+    priority: 'All',
+    category: 'All',
+    sort: 'latest'
+  },
+  modal: null,
+  bootstrapped: false
+};
+
+function currentRoute() {
+  const route = (location.hash || '#dashboard').replace('#', '');
+  return ROUTES.some((item) => item.key === route) ? route : 'dashboard';
+}
+
+function uniqueCategories() {
+  return Array.from(new Set([
+    ...CATEGORIES,
+    ...state.tickets.map((ticket) => ticket.category).filter(Boolean)
+  ]));
+}
+
+function priorityRank(priority) {
+  return ({ Critical: 4, High: 3, Medium: 2, Low: 1 })[priority] || 0;
+}
+
+function ticketText(ticket) {
+  return [
+    ticket.title,
+    ticket.description,
+    ticket.category,
+    ticket.priority,
+    ticket.status,
+    ticket.completion_notes,
+    ticket.feedback?.summary,
+    ticket.feedback?.problems,
+    ticket.feedback?.review,
+    ticket.feedback?.notes
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+}
+
+function sortTickets(list, sort) {
+  const copy = [...list];
+  switch (sort) {
+    case 'oldest':
+      return copy.sort((a, b) => (a.created_timestamp || 0) - (b.created_timestamp || 0));
+    case 'planned':
+      return copy.sort((a, b) => String(a.planned_date || '').localeCompare(String(b.planned_date || '')) || (b.created_timestamp || 0) - (a.created_timestamp || 0));
+    case 'duration':
+      return copy.sort((a, b) => (b.total_working_minutes || 0) - (a.total_working_minutes || 0));
+    case 'priority':
+      return copy.sort((a, b) => priorityRank(b.priority) - priorityRank(a.priority));
+    case 'latest':
+    default:
+      return copy.sort((a, b) => (b.created_timestamp || 0) - (a.created_timestamp || 0));
+  }
+}
+
+function filterTickets(list, filters) {
+  const query = normalizeText(filters.search || '').toLowerCase();
+  return sortTickets(
+    list.filter((ticket) => {
+      const statusMatch = filters.status === 'All' || ticket.status === filters.status;
+      const priorityMatch = filters.priority === 'All' || ticket.priority === filters.priority;
+      const categoryMatch = filters.category === 'All' || ticket.category === filters.category;
+      const textMatch = !query || ticketText(ticket).includes(query);
+      return statusMatch && priorityMatch && categoryMatch && textMatch;
+    }),
+    filters.sort
+  );
+}
+
+function filterHistory(list, filters) {
+  const query = normalizeText(filters.search || '').toLowerCase();
+  const priorityMatch = filters.priority === 'All' || !filters.priority || String(filters.priority) === 'All';
+  const categoryMatch = filters.category === 'All' || !filters.category || String(filters.category) === 'All';
+  const statusMatch = filters.status === 'All' || !filters.status || String(filters.status) === 'All';
+  return [...list]
+    .filter((entry) => {
+      const text = [
+        entry.action,
+        entry.ticket_title,
+        entry.status,
+        entry.ticket_category,
+        entry.ticket_priority,
+        entry.details,
+        entry.date,
+        entry.time
+      ].filter(Boolean).join(' ').toLowerCase();
+      const matchesPriority = priorityMatch || entry.ticket_priority === filters.priority;
+      const matchesCategory = categoryMatch || entry.ticket_category === filters.category;
+      const matchesStatus = statusMatch || entry.status === filters.status;
+      return (!query || text.includes(query)) && matchesPriority && matchesCategory && matchesStatus;
+    })
+    .sort((a, b) => {
+      if (filters.sort === 'oldest') return (a.timestamp || 0) - (b.timestamp || 0);
+      if (filters.sort === 'duration') return (b.duration_minutes || 0) - (a.duration_minutes || 0);
+      return (b.timestamp || 0) - (a.timestamp || 0);
+    });
+}
+
+async function loadData() {
+  await openDB();
+  const settingsMap = await getSettingsMap();
+  state.settings = { ...DEFAULT_SETTINGS, ...settingsMap };
+  if (!Object.keys(settingsMap).length) {
+    await upsertSettings(DEFAULT_SETTINGS);
+  }
+  const profiles = await getAll(STORES.profile);
+  state.profile = profiles[0] ? { ...profiles[0] } : null;
+  state.tickets = await listTickets();
+  state.history = await getHistoryEntries();
+  state.analytics = buildAnalytics(state.tickets, state.settings);
+}
+
+async function saveProfile(profile, passwordPlain = null) {
+  const next = {
+    id: profile.id || 1,
+    employee_name: normalizeText(profile.employee_name),
+    username: normalizeText(profile.username),
+    password_salt: profile.password_salt || randomSalt(),
+    password_hash: profile.password_hash || ''
+  };
+  if (passwordPlain) {
+    next.password_salt = profile.password_salt || randomSalt();
+    next.password_hash = await hashPassword(passwordPlain, next.password_salt);
+  }
+  await put(STORES.profile, next);
+  state.profile = next;
+  return next;
+}
+
+async function verifyCredentials(username, password) {
+  if (!state.profile) return false;
+  const hashed = await hashPassword(password, state.profile.password_salt);
+  return normalizeText(username).toLowerCase() === normalizeText(state.profile.username).toLowerCase() && hashed === state.profile.password_hash;
+}
+
+function toast(message, type = 'info') {
+  const container = document.getElementById('toast-root');
+  if (!container) return;
+  const node = document.createElement('div');
+  node.innerHTML = renderToast(message, type);
+  const toastNode = node.firstElementChild;
+  container.appendChild(toastNode);
+  setTimeout(() => {
+    toastNode?.remove();
+  }, 3200);
+}
+
+function openModal(html) {
+  const container = document.getElementById('modal-root');
+  if (!container) return;
+  container.innerHTML = html;
+  state.modal = true;
+  window.lucide?.createIcons?.();
+}
+
+function closeModal() {
+  const container = document.getElementById('modal-root');
+  if (container) container.innerHTML = '';
+  state.modal = false;
+}
+
+function renderShell(content, subtitle = '') {
+  root.innerHTML = renderAppShell({
+    activeRoute: state.route,
+    content,
+    user: state.profile,
+    subtitle
+  });
+  window.lucide?.createIcons?.();
+}
+
+function renderAuth(error = '', values = {}) {
+  const mode = state.profile ? 'login' : 'setup';
+  root.innerHTML = renderAuthScreen({ mode, error, values });
+  window.lucide?.createIcons?.();
+}
+
+function workingTicket() {
+  return state.tickets.find((ticket) => ticket.status === STATUSES.WORKING) || null;
+}
+
+function todayTickets() {
+  const today = todayISO();
+  const current = workingTicket();
+  return {
+    planned: state.tickets.filter((ticket) => ticket.status === STATUSES.PLANNED && ticket.planned_date === today),
+    working: state.tickets.filter((ticket) => ticket.status === STATUSES.WORKING),
+    paused: state.tickets.filter((ticket) => ticket.status === STATUSES.PAUSED),
+    completed: state.tickets.filter((ticket) => ticket.completed_at && todayISO(ticket.completed_at) === today),
+    current
+  };
+}
+
+function ticketRow(ticket) {
+  const actions = [];
+  if (ticket.status === STATUSES.PLANNED) actions.push(`<button data-action="start-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Start</button>`);
+  if (ticket.status === STATUSES.WORKING) actions.push(`<button data-action="pause-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Pause</button>`);
+  if (ticket.status === STATUSES.PAUSED) actions.push(`<button data-action="resume-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Resume</button>`);
+  if (ticket.status !== STATUSES.COMPLETED && ticket.status !== STATUSES.ARCHIVED) actions.push(`<button data-action="complete-ticket" data-id="${ticket.id}" class="rounded-2xl bg-teal-600 px-3 py-2 text-xs font-semibold text-white">Complete</button>`);
+  if (ticket.status !== STATUSES.ARCHIVED) actions.push(`<button data-action="archive-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Archive</button>`);
+  actions.push(`<button data-action="duplicate-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Duplicate</button>`);
+  actions.push(`<button data-action="edit-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Edit</button>`);
+  actions.push(`<button data-action="delete-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold text-rose-700">Delete</button>`);
+  return `
+    <tr class="border-t border-ink-200/80 align-top">
+      <td class="px-4 py-4">
+        <button data-action="view-ticket" data-id="${ticket.id}" class="text-left font-semibold text-ink-900 hover:text-teal-700">${escapeHtml(ticket.title)}</button>
+        <div class="mt-1 text-xs text-ink-500">${escapeHtml(ticket.description || 'No description yet')}</div>
+      </td>
+      <td class="px-4 py-4">${escapeHtml(ticket.category || 'General')}</td>
+      <td class="px-4 py-4">${escapeHtml(ticket.priority || 'Medium')}</td>
+      <td class="px-4 py-4">${statusPill(ticket.status)}</td>
+      <td class="px-4 py-4">${escapeHtml(ticket.planned_date || '—')}</td>
+      <td class="px-4 py-4 font-semibold text-ink-900">${formatMinutes(ticket.total_working_minutes || 0)}</td>
+      <td class="px-4 py-4">
+        <div class="flex flex-wrap gap-2">${actions.join('')}</div>
+      </td>
+    </tr>
+  `;
+}
+
+function historyRow(entry) {
+  return `
+    <tr class="border-t border-ink-200/80 align-top">
+      <td class="px-4 py-4">${escapeHtml(entry.date || '—')}<div class="text-xs text-ink-500">${escapeHtml(entry.time || '—')}</div></td>
+      <td class="px-4 py-4 font-semibold text-ink-900">${escapeHtml(entry.action || '—')}</td>
+      <td class="px-4 py-4">${escapeHtml(entry.ticket_title || '—')}</td>
+      <td class="px-4 py-4">${statusPill(entry.status || STATUSES.PLANNED)}</td>
+      <td class="px-4 py-4">${escapeHtml(entry.ticket_category || '—')}</td>
+      <td class="px-4 py-4">${escapeHtml(entry.ticket_priority || '—')}</td>
+      <td class="px-4 py-4 font-semibold text-ink-900">${formatMinutes(entry.duration_minutes || 0)}</td>
+      <td class="px-4 py-4 text-ink-600">${escapeHtml(entry.details || '')}</td>
+    </tr>
+  `;
+}
+
+function sessionList(ticket) {
+  if (!ticket.sessions.length) {
+    return renderEmptyState('No sessions yet', 'This ticket has not recorded any pause/resume sessions.');
+  }
+  return `
+    <div class="space-y-3">
+      ${ticket.sessions.map((session, index) => `
+        <div class="rounded-2xl border border-ink-200 bg-white/80 p-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="font-semibold text-ink-900">Session ${index + 1}</div>
+            <div class="text-sm text-ink-500">${formatMinutes(session.duration || 0)}</div>
+          </div>
+          <div class="mt-2 grid gap-3 sm:grid-cols-2">
+            <div>${renderLabelValue('Start', formatDateTime(session.start))}</div>
+            <div>${renderLabelValue('End', formatDateTime(session.end))}</div>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function ticketDetails(ticket) {
+  const live = ticket.status === STATUSES.WORKING && ticket.started_at
+    ? `<div class="rounded-2xl border border-teal-200 bg-teal-50 p-4 text-teal-900"><div class="text-xs uppercase tracking-[0.18em]">Live timer</div><div class="mt-1 text-2xl font-semibold" data-live-timer-start="${ticket.started_at}">00m</div></div>`
+    : '';
+  const feedback = ticket.feedback || {};
+  return `
+    <div class="space-y-5">
+      <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        ${renderKeyValueList([
+          { label: 'Title', value: escapeHtml(ticket.title) },
+          { label: 'Category', value: escapeHtml(ticket.category || 'General') },
+          { label: 'Priority', value: escapeHtml(ticket.priority || 'Medium') },
+          { label: 'Status', value: ticket.status },
+          { label: 'Planned Date', value: formatDate(ticket.planned_date) },
+          { label: 'Total Working', value: formatMinutes(ticket.total_working_minutes || 0) }
+        ])}
+      </div>
+      ${live}
+      <div class="grid gap-4 lg:grid-cols-2">
+        <div class="rounded-3xl border border-ink-200 bg-white/80 p-4">
+          <h4 class="font-semibold text-ink-900">Description</h4>
+          <p class="mt-2 whitespace-pre-wrap text-sm text-ink-600">${escapeHtml(ticket.description || 'No description')}</p>
+        </div>
+        <div class="rounded-3xl border border-ink-200 bg-white/80 p-4">
+          <h4 class="font-semibold text-ink-900">Completion Notes</h4>
+          <p class="mt-2 whitespace-pre-wrap text-sm text-ink-600">${escapeHtml(ticket.completion_notes || '—')}</p>
+        </div>
+      </div>
+      <div class="rounded-3xl border border-ink-200 bg-white/80 p-4">
+        <h4 class="font-semibold text-ink-900">Feedback</h4>
+        <div class="mt-3 grid gap-3 md:grid-cols-2">
+          ${renderLabelValue('Work Summary', escapeHtml(feedback.summary || '—'))}
+          ${renderLabelValue('Problems Faced', escapeHtml(feedback.problems || '—'))}
+          ${renderLabelValue('Need Review', escapeHtml(feedback.review || '—'))}
+          ${renderLabelValue('Notes', escapeHtml(feedback.notes || '—'))}
+        </div>
+      </div>
+      <div class="rounded-3xl border border-ink-200 bg-white/80 p-4">
+        <h4 class="font-semibold text-ink-900">Sessions</h4>
+        <div class="mt-4">${sessionList(ticket)}</div>
+      </div>
+      <div class="rounded-3xl border border-ink-200 bg-white/80 p-4">
+        <h4 class="font-semibold text-ink-900">Timeline</h4>
+        <div class="mt-3 grid gap-3 md:grid-cols-3">
+          ${renderLabelValue('Created', formatDateTime(ticket.created_timestamp))}
+          ${renderLabelValue('Started', formatDateTime(ticket.started_at))}
+          ${renderLabelValue('Completed', formatDateTime(ticket.completed_at))}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function ticketActionFooter(ticket) {
+  const actions = [];
+  if (ticket.status === STATUSES.PLANNED) actions.push(`<button data-action="start-ticket" data-id="${ticket.id}" class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Start</button>`);
+  if (ticket.status === STATUSES.WORKING) actions.push(`<button data-action="pause-ticket" data-id="${ticket.id}" class="control px-4 py-3 text-sm font-semibold">Pause</button>`);
+  if (ticket.status === STATUSES.PAUSED) actions.push(`<button data-action="resume-ticket" data-id="${ticket.id}" class="control px-4 py-3 text-sm font-semibold">Resume</button>`);
+  if (ticket.status !== STATUSES.COMPLETED && ticket.status !== STATUSES.ARCHIVED) actions.push(`<button data-action="complete-ticket" data-id="${ticket.id}" class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Complete</button>`);
+  if (ticket.status !== STATUSES.ARCHIVED) actions.push(`<button data-action="archive-ticket" data-id="${ticket.id}" class="control px-4 py-3 text-sm font-semibold">Archive</button>`);
+  actions.push(`<button data-action="duplicate-ticket" data-id="${ticket.id}" class="control px-4 py-3 text-sm font-semibold">Duplicate for Tomorrow</button>`);
+  actions.push(`<button data-action="edit-ticket" data-id="${ticket.id}" class="control px-4 py-3 text-sm font-semibold">Edit</button>`);
+  return actions.join('');
+}
+
+function ticketModal(ticket = null, mode = 'create') {
+  const categories = uniqueCategories();
+  const values = ticket || {};
+  const title = mode === 'edit' ? 'Edit Ticket' : 'Create Ticket';
+  const body = `
+    <form id="ticket-form" data-mode="${mode}" data-ticket-id="${values.id || ''}" class="space-y-4">
+      <div class="grid gap-4 md:grid-cols-2">
+        <div class="md:col-span-2">
+          <label class="mb-2 block text-sm font-semibold text-ink-700">Title</label>
+          <input name="title" class="control w-full px-4 py-3" value="${escapeHtml(values.title || '')}" required />
+        </div>
+        <div class="md:col-span-2">
+          <label class="mb-2 block text-sm font-semibold text-ink-700">Description</label>
+          <textarea name="description" class="control min-h-28 w-full px-4 py-3">${escapeHtml(values.description || '')}</textarea>
+        </div>
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-ink-700">Category</label>
+          <select name="category" class="control w-full px-4 py-3">
+            ${categories.map((category) => `<option value="${escapeHtml(category)}" ${String(values.category || state.settings.defaultCategory) === category ? 'selected' : ''}>${escapeHtml(category)}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-ink-700">Priority</label>
+          <select name="priority" class="control w-full px-4 py-3">
+            ${PRIORITIES.map((priority) => `<option value="${priority}" ${String(values.priority || state.settings.defaultPriority) === priority ? 'selected' : ''}>${priority}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-ink-700">Planned Date</label>
+          <input name="planned_date" type="date" class="control w-full px-4 py-3" value="${escapeHtml(values.planned_date || tomorrowISO())}" required />
+        </div>
+      </div>
+      <p class="text-sm text-ink-500">This ticket is saved locally in IndexedDB and can be started, paused, resumed, completed, duplicated, or archived later.</p>
+    </form>
+  `;
+  const footer = `
+    <button data-action="close-modal" class="control px-4 py-3 text-sm font-semibold">Cancel</button>
+    <button data-action="save-ticket" class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">${mode === 'edit' ? 'Save Changes' : 'Create Ticket'}</button>
+  `;
+  openModal(renderModal({ title, body, footer }));
+}
+
+function completionModal(ticket) {
+  const feedback = ticket.feedback || {};
+  const body = `
+    <form id="complete-form" data-ticket-id="${ticket.id}" class="space-y-4">
+      <div>
+        <label class="mb-2 block text-sm font-semibold text-ink-700">Work Summary</label>
+        <textarea name="summary" class="control min-h-24 w-full px-4 py-3">${escapeHtml(feedback.summary || '')}</textarea>
+      </div>
+      <div>
+        <label class="mb-2 block text-sm font-semibold text-ink-700">Problems Faced</label>
+        <textarea name="problems" class="control min-h-24 w-full px-4 py-3">${escapeHtml(feedback.problems || '')}</textarea>
+      </div>
+      <div class="grid gap-4 md:grid-cols-2">
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-ink-700">Need Review</label>
+          <textarea name="review" class="control min-h-24 w-full px-4 py-3">${escapeHtml(feedback.review || '')}</textarea>
+        </div>
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-ink-700">Notes</label>
+          <textarea name="notes" class="control min-h-24 w-full px-4 py-3">${escapeHtml(feedback.notes || '')}</textarea>
+        </div>
+      </div>
+      <div>
+        <label class="mb-2 block text-sm font-semibold text-ink-700">Completion Notes</label>
+        <textarea name="completion_notes" class="control min-h-24 w-full px-4 py-3">${escapeHtml(ticket.completion_notes || '')}</textarea>
+      </div>
+    </form>
+  `;
+  const footer = `
+    <button data-action="close-modal" class="control px-4 py-3 text-sm font-semibold">Cancel</button>
+    <button data-action="save-completion" class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Mark Complete</button>
+  `;
+  openModal(renderModal({ title: 'Complete Ticket', body, footer }));
+}
+
+function settingsPage() {
+  const profile = state.profile || {};
+  return `
+    <div class="grid gap-5 xl:grid-cols-2">
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Employee Profile</h2>
+        <p class="mt-1 text-sm text-ink-500">Credentials are stored only on this device.</p>
+        <form id="profile-form" class="mt-5 space-y-4">
+          <div>
+            <label class="mb-2 block text-sm font-semibold text-ink-700">Employee Name</label>
+            <input name="employee_name" class="control w-full px-4 py-3" value="${escapeHtml(profile.employee_name || '')}" required />
+          </div>
+          <div>
+            <label class="mb-2 block text-sm font-semibold text-ink-700">Username</label>
+            <input name="username" class="control w-full px-4 py-3" value="${escapeHtml(profile.username || '')}" required />
+          </div>
+          <div class="grid gap-4 md:grid-cols-2">
+            <div>
+              <label class="mb-2 block text-sm font-semibold text-ink-700">New Password</label>
+              <input name="password" type="password" class="control w-full px-4 py-3" placeholder="Leave blank to keep" />
+            </div>
+            <div>
+              <label class="mb-2 block text-sm font-semibold text-ink-700">Confirm Password</label>
+              <input name="confirm_password" type="password" class="control w-full px-4 py-3" placeholder="Repeat new password" />
+            </div>
+          </div>
+          <button class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Save Profile</button>
+        </form>
+      </section>
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Preferences</h2>
+        <p class="mt-1 text-sm text-ink-500">These options shape ticket defaults and analytics behavior.</p>
+        <form id="settings-form" class="mt-5 space-y-4">
+          <div class="grid gap-4 md:grid-cols-2">
+            <div>
+              <label class="mb-2 block text-sm font-semibold text-ink-700">Default Priority</label>
+              <select name="defaultPriority" class="control w-full px-4 py-3">
+                ${PRIORITIES.map((priority) => `<option value="${priority}" ${String(state.settings.defaultPriority) === priority ? 'selected' : ''}>${priority}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="mb-2 block text-sm font-semibold text-ink-700">Default Category</label>
+              <select name="defaultCategory" class="control w-full px-4 py-3">
+                ${uniqueCategories().map((category) => `<option value="${escapeHtml(category)}" ${String(state.settings.defaultCategory) === category ? 'selected' : ''}>${escapeHtml(category)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="mb-2 block text-sm font-semibold text-ink-700">Workday Target Minutes</label>
+              <input name="workdayTargetMinutes" type="number" min="1" class="control w-full px-4 py-3" value="${Number(state.settings.workdayTargetMinutes || 480)}" />
+            </div>
+            <div>
+              <label class="mb-2 block text-sm font-semibold text-ink-700">Week Starts On</label>
+              <select name="weekStartsOn" class="control w-full px-4 py-3">
+                <option value="0" ${Number(state.settings.weekStartsOn) === 0 ? 'selected' : ''}>Sunday</option>
+                <option value="1" ${Number(state.settings.weekStartsOn) === 1 ? 'selected' : ''}>Monday</option>
+              </select>
+            </div>
+          </div>
+          <label class="flex items-center gap-3 rounded-2xl border border-ink-200 bg-white/80 p-4 text-sm font-medium text-ink-700">
+            <input name="autoArchiveCompleted" type="checkbox" class="h-4 w-4 rounded border-ink-300" ${state.settings.autoArchiveCompleted ? 'checked' : ''} />
+            Auto-archive completed tickets
+          </label>
+          <button class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Save Preferences</button>
+        </form>
+      </section>
+    </div>
+  `;
+}
+
+function exportPage() {
+  return `
+    <div class="grid gap-5 xl:grid-cols-[1fr_0.8fr]">
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Export Package</h2>
+        <p class="mt-2 text-sm text-ink-500">Create an <span class="font-semibold text-ink-800">employee-package.zip</span> containing all local tickets, history, settings, statistics, and employee details.</p>
+        <div class="mt-5 flex flex-wrap gap-3">
+          ${renderPrimaryButton('Export ZIP', 'export-package')}
+          ${renderButton('Refresh data', 'refresh-data')}
+        </div>
+        <div class="mt-6 grid gap-3 md:grid-cols-3">
+          ${renderKeyValueList([
+            { label: 'Tickets', value: state.tickets.length },
+            { label: 'History Entries', value: state.history.length },
+            { label: 'Completion %', value: `${state.analytics.kpis.completionPercentage}%` }
+          ])}
+        </div>
+      </section>
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Import Package</h2>
+        <p class="mt-2 text-sm text-ink-500">Restore a previously exported ZIP archive to replace the local workspace.</p>
+        <label class="mt-5 flex cursor-pointer flex-col items-center justify-center rounded-[1.6rem] border-2 border-dashed border-teal-200 bg-teal-50/60 px-6 py-10 text-center">
+          <i data-lucide="upload" class="h-10 w-10 text-teal-700"></i>
+          <span class="mt-4 font-semibold text-ink-900">Choose ZIP file</span>
+          <span class="mt-1 text-sm text-ink-500">employee-package.zip</span>
+          <input id="import-file" type="file" accept=".zip,application/zip" class="hidden" />
+        </label>
+      </section>
+    </div>
+  `;
+}
+
+function ticketTable(list) {
+  const rows = list.map(ticketRow).join('');
+  if (!rows) {
+    return renderEmptyState('No tickets found', 'Try adjusting your filters or create a new ticket.', renderPrimaryButton('Create Ticket', 'new-ticket'));
+  }
+  return renderTable(`
+    <thead class="table-head">
+      <tr class="text-left text-xs uppercase tracking-[0.2em] text-ink-500">
+        <th class="px-4 py-4">Title</th>
+        <th class="px-4 py-4">Category</th>
+        <th class="px-4 py-4">Priority</th>
+        <th class="px-4 py-4">Status</th>
+        <th class="px-4 py-4">Planned</th>
+        <th class="px-4 py-4">Duration</th>
+        <th class="px-4 py-4">Actions</th>
+      </tr>
+    </thead>
+    <tbody>${rows}</tbody>
+  `);
+}
+
+function historyTable(list) {
+  const rows = list.map(historyRow).join('');
+  if (!rows) {
+    return renderEmptyState('No history entries', 'Activity will appear here once you start managing tickets.');
+  }
+  return renderTable(`
+    <thead class="table-head">
+      <tr class="text-left text-xs uppercase tracking-[0.2em] text-ink-500">
+        <th class="px-4 py-4">Time</th>
+        <th class="px-4 py-4">Action</th>
+        <th class="px-4 py-4">Ticket</th>
+        <th class="px-4 py-4">Status</th>
+        <th class="px-4 py-4">Category</th>
+        <th class="px-4 py-4">Priority</th>
+        <th class="px-4 py-4">Duration</th>
+        <th class="px-4 py-4">Details</th>
+      </tr>
+    </thead>
+    <tbody>${rows}</tbody>
+  `);
+}
+
+function ticketMiniList(list, emptyTitle, emptyBody) {
+  if (!list.length) return renderEmptyState(emptyTitle, emptyBody);
+  return `<div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">${list.map((ticket) => `
+    <article class="rounded-[1.6rem] border border-ink-200 bg-white/80 p-4 shadow-sm">
+      <div class="flex items-start justify-between gap-3">
+        <button data-action="view-ticket" data-id="${ticket.id}" class="text-left font-semibold text-ink-900 hover:text-teal-700">${escapeHtml(ticket.title)}</button>
+        ${statusPill(ticket.status)}
+      </div>
+      <div class="mt-2 text-sm text-ink-500">${escapeHtml(ticket.description || 'No description')}</div>
+      <div class="mt-4 flex items-center justify-between gap-3">
+        <div class="text-sm text-ink-600">${escapeHtml(ticket.category || 'General')}</div>
+        <div class="font-semibold text-ink-900">${formatMinutes(ticket.total_working_minutes || 0)}</div>
+      </div>
+      <div class="mt-4 flex flex-wrap gap-2">
+        <button data-action="view-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Details</button>
+        ${ticket.status === STATUSES.PLANNED ? `<button data-action="start-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Start</button>` : ''}
+      </div>
+    </article>
+  `).join('')}</div>`;
+}
+
+function dashboardPage() {
+  const analytics = state.analytics;
+  const kpis = analytics.kpis;
+  const cards = [
+    { label: 'Today Planned', value: kpis.plannedToday, icon: 'calendar-days', helper: 'Tickets planned for today' },
+    { label: 'Working Now', value: kpis.workingNow, icon: 'activity', helper: 'Currently in progress' },
+    { label: 'Completed Today', value: kpis.completedToday, icon: 'badge-check', helper: 'Finished this day' },
+    { label: 'Paused', value: kpis.paused, icon: 'pause-circle', helper: 'Waiting on resume' },
+    { label: 'Hours Today', value: kpis.hoursToday, icon: 'clock-4', helper: 'Logged from sessions' },
+    { label: 'Avg Duration', value: `${kpis.averageCompletionMinutes}m`, icon: 'timer-reset', helper: 'Average completed ticket' },
+    { label: 'Completion %', value: `${kpis.completionPercentage}%`, icon: 'percent', helper: 'Completed vs total' },
+    { label: 'Working Total', value: `${kpis.totalWorkingHours}h`, icon: 'hourglass', helper: 'Across all local tickets' }
+  ];
+
+  const summary = renderKeyValueList([
+    { label: 'Longest Ticket', value: formatExtremeTicket(kpis.longestTicket) },
+    { label: 'Shortest Ticket', value: formatExtremeTicket(kpis.shortestTicket) },
+    { label: 'Most Worked Category', value: kpis.mostWorkedCategory || '—' },
+    { label: 'Pending', value: kpis.pending },
+    { label: 'Archived', value: kpis.archived },
+    { label: 'Total Tickets', value: kpis.totalTickets }
+  ]);
+
+  return `
+    <div class="space-y-5">
+      ${renderStatCards(cards)}
+      <section class="grid gap-5 xl:grid-cols-[1.1fr_0.9fr]">
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <div class="flex items-center justify-between gap-4">
+            <div>
+              <h2 class="text-xl font-semibold text-ink-900">Work Snapshot</h2>
+              <p class="mt-1 text-sm text-ink-500">A quick view of your current local workload.</p>
+            </div>
+            ${renderPrimaryButton('Create Ticket', 'new-ticket')}
+          </div>
+          <div class="mt-5">${summary}</div>
+        </div>
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Current Working Ticket</h2>
+          <div class="mt-5">
+            ${workingTicket() ? `
+              <article class="rounded-[1.6rem] border border-teal-200 bg-teal-50/60 p-5">
+                <div class="flex items-start justify-between gap-4">
+                  <div>
+                    <button data-action="view-ticket" data-id="${workingTicket().id}" class="text-left text-lg font-semibold text-teal-950 hover:text-teal-700">${escapeHtml(workingTicket().title)}</button>
+                    <div class="mt-1 text-sm text-teal-900/80">${escapeHtml(workingTicket().description || 'No description')}</div>
+                  </div>
+                  ${statusPill(workingTicket().status)}
+                </div>
+                <div class="mt-5 grid gap-3 sm:grid-cols-2">
+                  ${renderLabelValue('Started', formatDateTime(workingTicket().started_at))}
+                  <div class="rounded-2xl border border-teal-200 bg-white/80 p-4">
+                    <div class="text-xs uppercase tracking-[0.18em] text-teal-700">Elapsed</div>
+                    <div class="mt-2 text-2xl font-semibold text-teal-950" data-live-timer-start="${workingTicket().started_at}">00m</div>
+                  </div>
+                </div>
+                <div class="mt-5 flex flex-wrap gap-2">
+                  <button data-action="pause-ticket" data-id="${workingTicket().id}" class="control px-3 py-2 text-sm font-semibold">Pause</button>
+                  <button data-action="complete-ticket" data-id="${workingTicket().id}" class="rounded-2xl bg-teal-600 px-3 py-2 text-sm font-semibold text-white">Complete</button>
+                  <button data-action="view-ticket" data-id="${workingTicket().id}" class="control px-3 py-2 text-sm font-semibold">Details</button>
+                </div>
+              </article>
+            ` : renderEmptyState('No ticket is working right now', 'Start a planned ticket to begin tracking a session.', renderPrimaryButton('Create Ticket', 'new-ticket'))}
+          </div>
+        </div>
+      </section>
+      <section class="grid gap-5 xl:grid-cols-2">
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Daily Completion</h2>
+          <div class="chart-frame mt-4"><canvas id="dashboard-daily-completion"></canvas></div>
+        </div>
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Weekly Progress</h2>
+          <div class="chart-frame mt-4"><canvas id="dashboard-weekly-progress"></canvas></div>
+        </div>
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Category Distribution</h2>
+          <div class="chart-frame mt-4"><canvas id="dashboard-category-distribution"></canvas></div>
+        </div>
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Priority Distribution</h2>
+          <div class="chart-frame mt-4"><canvas id="dashboard-priority-distribution"></canvas></div>
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+function todayPage() {
+  const data = todayTickets();
+  return `
+    <div class="space-y-5">
+      ${renderStatCards([
+        { label: 'Planned Today', value: data.planned.length, icon: 'calendar-days' },
+        { label: 'Working', value: data.working.length, icon: 'play-circle' },
+        { label: 'Paused', value: data.paused.length, icon: 'pause-circle' },
+        { label: 'Completed Today', value: data.completed.length, icon: 'badge-check' }
+      ])}
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <div class="flex items-center justify-between gap-4">
+          <div>
+            <h2 class="text-xl font-semibold text-ink-900">Today's Work</h2>
+            <p class="mt-1 text-sm text-ink-500">What is planned, active, paused, or completed for <strong>${formatDate(todayISO())}</strong>.</p>
+          </div>
+          ${renderPrimaryButton('Create Ticket', 'new-ticket')}
+        </div>
+        <div class="mt-5 grid gap-4 xl:grid-cols-2">
+          <div>
+            <h3 class="mb-3 text-sm font-semibold uppercase tracking-[0.2em] text-ink-500">Current Working Ticket</h3>
+            ${data.current ? ticketMiniList([data.current], 'No active ticket', 'Start a task to see it here.') : renderEmptyState('No active ticket', 'Start a planned task to begin your working session.')}
+          </div>
+          <div>
+            <h3 class="mb-3 text-sm font-semibold uppercase tracking-[0.2em] text-ink-500">Paused Tickets</h3>
+            ${ticketMiniList(data.paused, 'No paused tickets', 'Paused tasks will appear here.')}
+          </div>
+        </div>
+      </section>
+      <section class="grid gap-5 xl:grid-cols-2">
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Planned for Today</h2>
+          <div class="mt-4">${ticketMiniList(data.planned, 'Nothing planned for today', 'Create or duplicate tickets for today.').replace('grid gap-3 md:grid-cols-2 xl:grid-cols-3', 'grid gap-3 md:grid-cols-2')}</div>
+        </div>
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Completed Today</h2>
+          <div class="mt-4">${ticketMiniList(data.completed, 'Nothing completed yet', 'Finish a task to see it here.').replace('grid gap-3 md:grid-cols-2 xl:grid-cols-3', 'grid gap-3 md:grid-cols-2')}</div>
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+function ticketsPage() {
+  const filtered = filterTickets(state.tickets, state.filters);
+  return `
+    <div class="space-y-5">
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6 space-y-5">
+        <div class="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+          <div>
+            <h2 class="text-xl font-semibold text-ink-900">Tickets</h2>
+            <p class="mt-1 text-sm text-ink-500">Create, edit, start, pause, resume, complete, duplicate tomorrow, or archive local tickets.</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            ${renderPrimaryButton('Create Ticket', 'new-ticket')}
+            ${renderButton('Refresh', 'refresh-data')}
+          </div>
+        </div>
+        ${renderSearchBar({ filters: state.filters, categories: uniqueCategories() })}
+      </section>
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        ${ticketTable(filtered)}
+      </section>
+    </div>
+  `;
+}
+
+function historyPage() {
+  const filtered = filterHistory(state.history, state.historyFilters);
+  return `
+    <div class="space-y-5">
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6 space-y-5">
+        <div>
+          <h2 class="text-xl font-semibold text-ink-900">History</h2>
+          <p class="mt-1 text-sm text-ink-500">Search through logged actions, status changes, and completed work.</p>
+        </div>
+        ${renderSearchBar({ filters: state.historyFilters, categories: uniqueCategories(), prefix: 'history' })}
+      </section>
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        ${historyTable(filtered)}
+      </section>
+    </div>
+  `;
+}
+
+function analyticsPage() {
+  const a = state.analytics;
+  return `
+    <div class="space-y-5">
+      ${renderStatCards([
+        { label: 'Total Tickets', value: a.kpis.totalTickets, icon: 'ticket' },
+        { label: 'Completion %', value: `${a.kpis.completionPercentage}%`, icon: 'percent' },
+        { label: 'Hours Today', value: `${a.kpis.hoursToday}h`, icon: 'clock-4' },
+        { label: 'Avg Completion', value: `${a.kpis.averageCompletionHours}h`, icon: 'timer-reset' }
+      ])}
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Analytics Summary</h2>
+        <div class="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          ${renderKeyValueList([
+            { label: 'Longest Ticket', value: formatExtremeTicket(a.kpis.longestTicket) },
+            { label: 'Shortest Ticket', value: formatExtremeTicket(a.kpis.shortestTicket) },
+            { label: 'Most Worked Category', value: a.kpis.mostWorkedCategory || '—' },
+            { label: 'Paused Tickets', value: a.kpis.paused },
+            { label: 'Pending Tickets', value: a.kpis.pending },
+            { label: 'Archived Tickets', value: a.kpis.archived }
+          ])}
+        </div>
+      </section>
+      <section class="grid gap-5 xl:grid-cols-2">
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6"><h2 class="text-xl font-semibold text-ink-900">Completion Rate</h2><div class="chart-frame mt-4"><canvas id="analytics-completion-rate"></canvas></div></div>
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6"><h2 class="text-xl font-semibold text-ink-900">Daily Hours Worked</h2><div class="chart-frame mt-4"><canvas id="analytics-daily-hours"></canvas></div></div>
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6"><h2 class="text-xl font-semibold text-ink-900">Monthly Tickets</h2><div class="chart-frame mt-4"><canvas id="analytics-monthly-tickets"></canvas></div></div>
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6"><h2 class="text-xl font-semibold text-ink-900">Average Duration</h2><div class="chart-frame mt-4"><canvas id="analytics-average-duration"></canvas></div></div>
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6"><h2 class="text-xl font-semibold text-ink-900">Category Distribution</h2><div class="chart-frame mt-4"><canvas id="analytics-category-distribution"></canvas></div></div>
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6"><h2 class="text-xl font-semibold text-ink-900">Priority Distribution</h2><div class="chart-frame mt-4"><canvas id="analytics-priority-distribution"></canvas></div></div>
+      </section>
+    </div>
+  `;
+}
+
+function pageContent() {
+  switch (state.route) {
+    case 'today':
+      return { html: todayPage(), subtitle: 'Track what is active, paused, and completed right now.' };
+    case 'tickets':
+      return { html: ticketsPage(), subtitle: 'Manage the full local ticket backlog.' };
+    case 'history':
+      return { html: historyPage(), subtitle: 'Search the recorded activity log.' };
+    case 'analytics':
+      return { html: analyticsPage(), subtitle: 'View daily, weekly, and monthly productivity trends.' };
+    case 'export':
+      return { html: exportPage(), subtitle: 'Back up or restore the entire local workspace.' };
+    case 'settings':
+      return { html: settingsPage(), subtitle: 'Configure the local employee profile and preferences.' };
+    case 'dashboard':
+    default:
+      return { html: dashboardPage(), subtitle: 'A live overview of work progress and local productivity.' };
+  }
+}
+
+function mountCharts() {
+  destroyAllCharts();
+  const charts = state.analytics.charts;
+  const specs = {};
+  if (state.route === 'dashboard') {
+    specs['dashboard-daily-completion'] = {
+      type: 'line',
+      labels: charts.dailyCompletion.labels,
+      data: charts.dailyCompletion.values,
+      color: '#0f766e',
+      options: { plugins: { legend: { display: false } } }
+    };
+    specs['dashboard-weekly-progress'] = {
+      type: 'bar',
+      labels: charts.weeklyProgress.labels,
+      data: charts.weeklyProgress.values,
+      color: '#2563eb',
+      options: { plugins: { legend: { display: false } } }
+    };
+    specs['dashboard-category-distribution'] = {
+      type: 'doughnut',
+      labels: charts.categoryDistribution.labels,
+      data: charts.categoryDistribution.values
+    };
+    specs['dashboard-priority-distribution'] = {
+      type: 'doughnut',
+      labels: charts.priorityDistribution.labels,
+      data: charts.priorityDistribution.values
+    };
+  }
+  if (state.route === 'analytics') {
+    specs['analytics-completion-rate'] = {
+      type: 'line',
+      labels: charts.completionRate.labels,
+      data: charts.completionRate.values,
+      color: '#0f766e',
+      options: { plugins: { legend: { display: false } } }
+    };
+    specs['analytics-daily-hours'] = {
+      type: 'bar',
+      labels: charts.dailyHoursWorked.labels,
+      data: charts.dailyHoursWorked.values,
+      color: '#7c3aed',
+      options: { plugins: { legend: { display: false } } }
+    };
+    specs['analytics-monthly-tickets'] = {
+      type: 'bar',
+      labels: charts.monthlyTickets.labels,
+      datasets: [
+        { label: 'Planned', data: charts.monthlyTickets.planned, backgroundColor: '#0ea5e9' },
+        { label: 'Completed', data: charts.monthlyTickets.completed, backgroundColor: '#0f766e' }
+      ],
+      options: { plugins: { legend: { display: true } } }
+    };
+    specs['analytics-average-duration'] = {
+      type: 'bar',
+      labels: charts.averageDuration.labels,
+      data: charts.averageDuration.values,
+      color: '#f59e0b',
+      options: { plugins: { legend: { display: false } } }
+    };
+    specs['analytics-category-distribution'] = {
+      type: 'doughnut',
+      labels: charts.categoryDistribution.labels,
+      data: charts.categoryDistribution.values
+    };
+    specs['analytics-priority-distribution'] = {
+      type: 'doughnut',
+      labels: charts.priorityDistribution.labels,
+      data: charts.priorityDistribution.values
+    };
+  }
+  renderCharts(specs);
+}
+
+function refreshLiveTimers() {
+  document.querySelectorAll('[data-live-timer-start]').forEach((node) => {
+    const started = node.getAttribute('data-live-timer-start');
+    if (!started) return;
+    const minutes = Math.max(0, Math.round((Date.now() - new Date(started).getTime()) / 60000));
+    node.textContent = formatMinutes(minutes);
+  });
+}
+
+function renderApp() {
+  if (!state.authenticated) {
+    renderAuth();
+    return;
+  }
+
+  state.route = currentRoute();
+  state.analytics = buildAnalytics(state.tickets, state.settings);
+  const { html, subtitle } = pageContent();
+  renderShell(html, subtitle);
+  mountCharts();
+  refreshLiveTimers();
+}
+
+async function reloadAndRender({ toastMessage = '', toastType = 'info' } = {}) {
+  await loadData();
+  renderApp();
+  if (toastMessage) {
+    toast(toastMessage, toastType);
+  }
+}
+
+async function handleAuthSubmit(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const data = new FormData(form);
+  const username = normalizeText(data.get('username'));
+  const password = String(data.get('password') || '');
+
+  if (!state.profile) {
+    const employeeName = normalizeText(data.get('employee_name'));
+    const confirmPassword = String(data.get('confirm_password') || '');
+    if (!employeeName || !username || !password) {
+      renderAuth('Please fill in every field.', {
+        employee_name: employeeName,
+        username
+      });
+      return;
+    }
+    if (password !== confirmPassword) {
+      renderAuth('Passwords do not match.', {
+        employee_name: employeeName,
+        username
+      });
+      return;
+    }
+    await saveProfile({ employee_name: employeeName, username }, password);
+    sessionStorage.setItem('employee-work-tracker-auth', '1');
+    state.authenticated = true;
+    await addHistoryEntry({
+      action: 'profile_created',
+      ticket_id: null,
+      ticket_title: 'Profile',
+      status: 'Info',
+      details: `Created local employee profile for ${employeeName}.`
+    });
+    await reloadAndRender({ toastMessage: 'Profile created successfully.', toastType: 'success' });
+    return;
+  }
+
+  const valid = await verifyCredentials(username, password);
+  if (!valid) {
+    renderAuth('Invalid username or password.', { username });
+    return;
+  }
+
+  sessionStorage.setItem('employee-work-tracker-auth', '1');
+  state.authenticated = true;
+  await addHistoryEntry({
+    action: 'login',
+    ticket_id: null,
+    ticket_title: 'Session',
+    status: 'Info',
+    details: `Employee ${state.profile.employee_name} signed in.`
+  });
+  await reloadAndRender({ toastMessage: 'Signed in successfully.', toastType: 'success' });
+}
+
+async function handleTicketSave(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const data = new FormData(form);
+  const mode = form.getAttribute('data-mode') || 'create';
+  const ticketId = Number(form.getAttribute('data-ticket-id'));
+  const payload = {
+    title: normalizeText(data.get('title')),
+    description: normalizeText(data.get('description')),
+    category: normalizeText(data.get('category')) || state.settings.defaultCategory,
+    priority: normalizeText(data.get('priority')) || state.settings.defaultPriority,
+    planned_date: String(data.get('planned_date') || todayISO())
+  };
+
+  if (!payload.title) {
+    toast('Ticket title is required.', 'warning');
+    return;
+  }
+
+  if (mode === 'edit' && ticketId) {
+    await updateTicket(ticketId, payload);
+    toast('Ticket updated.', 'success');
+  } else {
+    await createTicket(payload);
+    toast('Ticket created.', 'success');
+  }
+
+  closeModal();
+  await reloadAndRender();
+}
+
+async function handleCompletionSave(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const ticketId = Number(form.getAttribute('data-ticket-id'));
+  const data = new FormData(form);
+  await completeTicket(ticketId, {
+    summary: normalizeText(data.get('summary')),
+    problems: normalizeText(data.get('problems')),
+    review: normalizeText(data.get('review')),
+    notes: normalizeText(data.get('notes')),
+    completion_notes: normalizeText(data.get('completion_notes'))
+  });
+  if (state.settings.autoArchiveCompleted) {
+    await archiveTicket(ticketId);
+  }
+  closeModal();
+  toast('Ticket completed.', 'success');
+  await reloadAndRender();
+}
+
+async function handleProfileSave(event) {
+  event.preventDefault();
+  const data = new FormData(event.currentTarget);
+  const employeeName = normalizeText(data.get('employee_name'));
+  const username = normalizeText(data.get('username'));
+  const password = String(data.get('password') || '');
+  const confirmPassword = String(data.get('confirm_password') || '');
+  if (!employeeName || !username) {
+    toast('Employee name and username are required.', 'warning');
+    return;
+  }
+  if (password && password !== confirmPassword) {
+    toast('Passwords do not match.', 'warning');
+    return;
+  }
+  await saveProfile({ ...(state.profile || {}), employee_name: employeeName, username }, password || null);
+  toast('Profile saved.', 'success');
+  await reloadAndRender();
+}
+
+async function handleSettingsSave(event) {
+  event.preventDefault();
+  const data = new FormData(event.currentTarget);
+  const nextSettings = {
+    ...state.settings,
+    defaultPriority: String(data.get('defaultPriority') || state.settings.defaultPriority),
+    defaultCategory: String(data.get('defaultCategory') || state.settings.defaultCategory),
+    workdayTargetMinutes: Number(data.get('workdayTargetMinutes') || state.settings.workdayTargetMinutes),
+    weekStartsOn: Number(data.get('weekStartsOn') || state.settings.weekStartsOn),
+    autoArchiveCompleted: data.get('autoArchiveCompleted') === 'on'
+  };
+  await upsertSettings(nextSettings);
+  state.settings = nextSettings;
+  toast('Preferences saved.', 'success');
+  await reloadAndRender();
+}
+
+async function importWorkspace(file) {
+  const data = await importPackage(file);
+  await clear(STORES.tickets);
+  await clear(STORES.history);
+  await clear(STORES.settings);
+  await clear(STORES.profile);
+
+  if (data.profile || data.employee) {
+    const employee = data.employee && Object.keys(data.employee).length ? data.employee : data.profile;
+    if (employee && Object.keys(employee).length) {
+      await put(STORES.profile, { id: 1, ...employee });
+    }
+  }
+
+  if (data.settings) {
+    await upsertSettings(data.settings);
+  }
+  if (Array.isArray(data.tickets)) {
+    await replaceAllTickets(data.tickets);
+  }
+  if (Array.isArray(data.history)) {
+    await replaceAllHistory(data.history);
+  }
+
+  sessionStorage.removeItem('employee-work-tracker-auth');
+  state.authenticated = false;
+  await loadData();
+  renderApp();
+  toast('Workspace imported. Please sign in again if needed.', 'success');
+}
+
+function openTicketEditor(ticket = null, mode = 'create') {
+  ticketModal(ticket, mode);
+}
+
+async function openTicketDetails(id) {
+  const ticket = await getTicket(Number(id));
+  if (!ticket) return;
+  const footer = `
+    ${ticketActionFooter(ticket)}
+    <button data-action="close-modal" class="control px-4 py-3 text-sm font-semibold">Close</button>
+  `;
+  openModal(renderModal({
+    title: 'Ticket Details',
+    body: ticketDetails(ticket),
+    footer,
+    width: 'max-w-5xl'
+  }));
+}
+
+function openCompletionEditor(id) {
+  getTicket(Number(id)).then((ticket) => ticket && completionModal(ticket));
+}
+
+async function processAction(action, id) {
+  const ticketId = Number(id);
+  switch (action) {
+    case 'new-ticket':
+      openTicketEditor(null, 'create');
+      return;
+    case 'edit-ticket': {
+      const ticket = await getTicket(ticketId);
+      if (ticket) openTicketEditor(ticket, 'edit');
+      return;
+    }
+    case 'view-ticket':
+      await openTicketDetails(ticketId);
+      return;
+    case 'start-ticket':
+      await startTicket(ticketId);
+      toast('Ticket started.', 'success');
+      break;
+    case 'pause-ticket':
+      await pauseTicket(ticketId);
+      toast('Ticket paused.', 'success');
+      break;
+    case 'resume-ticket':
+      await resumeTicket(ticketId);
+      toast('Ticket resumed.', 'success');
+      break;
+    case 'complete-ticket': {
+      openCompletionEditor(ticketId);
+      return;
+    }
+    case 'archive-ticket':
+      await archiveTicket(ticketId);
+      toast('Ticket archived.', 'success');
+      break;
+    case 'duplicate-ticket':
+      await duplicateForTomorrow(ticketId);
+      toast('Duplicated for tomorrow.', 'success');
+      break;
+    case 'delete-ticket':
+      if (!confirm('Delete this ticket permanently?')) {
+        return;
+      }
+      await deleteTicket(ticketId);
+      toast('Ticket deleted.', 'success');
+      break;
+    default:
+      break;
+  }
+  closeModal();
+  await reloadAndRender();
+}
+
+function updateFilterField(field, value) {
+  if (['search', 'status', 'priority', 'category', 'sort'].includes(field)) {
+    state.filters[field] = value;
+  } else if (field === 'historySearch' || field === 'historyStatus' || field === 'historyPriority' || field === 'historyCategory' || field === 'historySort') {
+    const key = field.replace(/^history/, '').replace(/^([A-Z])/, (_, ch) => ch.toLowerCase());
+    state.historyFilters[key] = value;
+  }
+}
+
+function handleClick(event) {
+  const actionNode = event.target.closest('[data-action]');
+  if (!actionNode) return;
+  const { action, id } = actionNode.dataset;
+  if (action === 'close-modal') {
+    closeModal();
+    return;
+  }
+  if (action === 'logout') {
+    sessionStorage.removeItem('employee-work-tracker-auth');
+    state.authenticated = false;
+    renderAuth();
+    toast('Signed out.', 'info');
+    return;
+  }
+  if (action === 'save-ticket') {
+    document.getElementById('ticket-form')?.requestSubmit();
+    return;
+  }
+  if (action === 'save-completion') {
+    document.getElementById('complete-form')?.requestSubmit();
+    return;
+  }
+  if (action === 'export-package') {
+    (async () => {
+      const payload = {
+        employee: state.profile || {},
+        tickets: state.tickets,
+        history: state.history,
+        statistics: buildStatisticsExport(state.tickets, state.settings),
+        settings: state.settings
+      };
+      await exportPackage(payload);
+      toast('Export started.', 'success');
+    })().catch((error) => toast(error.message || 'Export failed.', 'danger'));
+    return;
+  }
+  if (action === 'refresh-data') {
+    reloadAndRender({ toastMessage: 'Data refreshed.', toastType: 'success' });
+    return;
+  }
+  if (['new-ticket', 'edit-ticket', 'view-ticket', 'start-ticket', 'pause-ticket', 'resume-ticket', 'complete-ticket', 'archive-ticket', 'duplicate-ticket', 'delete-ticket'].includes(action)) {
+    processAction(action, id).catch((error) => toast(error.message || 'Action failed.', 'danger'));
+  }
+}
+
+function handleInput(event) {
+  const fieldNode = event.target.closest('[data-field]');
+  if (!fieldNode) return;
+  const field = fieldNode.dataset.field;
+  const value = fieldNode.value;
+  updateFilterField(field, value);
+  if (state.route === 'tickets' || state.route === 'history') {
+    renderApp();
+  }
+}
+
+function handleChange(event) {
+  const target = event.target;
+  if (target?.id === 'import-file' && target.files?.[0]) {
+    importWorkspace(target.files[0]).catch((error) => toast(error.message || 'Import failed.', 'danger'));
+  }
+}
+
+function handleSubmit(event) {
+  if (event.target.id === 'auth-form') {
+    handleAuthSubmit(event).catch((error) => renderAuth(error.message || 'Login failed.'));
+  } else if (event.target.id === 'ticket-form') {
+    handleTicketSave(event).catch((error) => toast(error.message || 'Unable to save ticket.', 'danger'));
+  } else if (event.target.id === 'complete-form') {
+    handleCompletionSave(event).catch((error) => toast(error.message || 'Unable to complete ticket.', 'danger'));
+  } else if (event.target.id === 'profile-form') {
+    handleProfileSave(event).catch((error) => toast(error.message || 'Unable to save profile.', 'danger'));
+  } else if (event.target.id === 'settings-form') {
+    handleSettingsSave(event).catch((error) => toast(error.message || 'Unable to save settings.', 'danger'));
+  }
+}
+
+function updateAuthStateFromSession() {
+  const sessionAuth = sessionStorage.getItem('employee-work-tracker-auth') === '1';
+  state.authenticated = Boolean(sessionAuth && state.profile);
+}
+
+function bindGlobalEvents() {
+  document.addEventListener('click', handleClick);
+  document.addEventListener('input', handleInput);
+  document.addEventListener('change', handleChange);
+  document.addEventListener('submit', handleSubmit);
+  window.addEventListener('hashchange', () => {
+    if (state.authenticated) renderApp();
+  });
+  setInterval(() => {
+    if (state.authenticated) refreshLiveTimers();
+  }, 15000);
+}
+
+async function init() {
+  await loadData();
+  updateAuthStateFromSession();
+  if (!state.profile) {
+    state.authenticated = false;
+  }
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/service-worker.js').catch(() => {});
+  }
+  bindGlobalEvents();
+  renderApp();
+  state.bootstrapped = true;
+}
+
+init().catch((error) => {
+  root.innerHTML = `<div class="min-h-screen grid place-items-center p-8 text-center"><div class="glass-strong rounded-[2rem] p-8 max-w-xl"><h1 class="text-2xl font-semibold text-ink-900">Application failed to load</h1><p class="mt-3 text-sm text-ink-600">${escapeHtml(error.message || 'Unexpected error')}</p></div></div>`;
+});

@@ -1,0 +1,135 @@
+:root {
+  --bg: #f8fafc;
+  --panel: rgba(255, 255, 255, 0.72);
+  --panel-strong: rgba(255, 255, 255, 0.92);
+  --line: rgba(148, 163, 184, 0.24);
+  --text: #0f172a;
+  --muted: #475569;
+  --accent: #0f766e;
+  --accent-soft: rgba(15, 118, 110, 0.10);
+  --warn: #b45309;
+  --danger: #b91c1c;
+  --success: #15803d;
+  --shadow: 0 20px 60px rgba(15, 23, 42, 0.08);
+}
+
+html, body {
+  min-height: 100%;
+}
+
+body {
+  font-family: "Avenir Next", "Trebuchet MS", "Segoe UI", sans-serif;
+  color: var(--text);
+  background:
+    radial-gradient(circle at top left, rgba(45, 212, 191, 0.18), transparent 30%),
+    radial-gradient(circle at top right, rgba(148, 163, 184, 0.18), transparent 28%),
+    linear-gradient(180deg, #f8fafc 0%, #edf2f7 100%);
+}
+
+.glass {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--shadow);
+}
+
+.glass-strong {
+  background: var(--panel-strong);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: var(--shadow);
+}
+
+.scrollbar-thin::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 999px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-link {
+  transition: all 180ms ease;
+}
+
+.sidebar-link.active,
+.sidebar-link:hover {
+  background: rgba(15, 118, 110, 0.10);
+  color: #0f766e;
+  transform: translateX(2px);
+}
+
+.ticket-badge {
+  letter-spacing: 0.02em;
+}
+
+.soft-grid {
+  background-image:
+    linear-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.fade-in {
+  animation: fadeIn 220ms ease-out;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.chart-frame {
+  min-height: 280px;
+}
+
+.table-head {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: rgba(248, 250, 252, 0.96);
+  backdrop-filter: blur(12px);
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 999px;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.status-planned { background: rgba(59, 130, 246, 0.10); color: #2563eb; }
+.status-working { background: rgba(245, 158, 11, 0.12); color: #b45309; }
+.status-paused { background: rgba(139, 92, 246, 0.12); color: #7c3aed; }
+.status-completed { background: rgba(16, 185, 129, 0.12); color: #059669; }
+.status-archived { background: rgba(100, 116, 139, 0.12); color: #475569; }
+
+.toast {
+  box-shadow: 0 24px 50px rgba(15, 23, 42, 0.14);
+}
+
+.control {
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(255, 255, 255, 0.86);
+  border-radius: 0.95rem;
+  transition: all 160ms ease;
+}
+
+.control:focus {
+  outline: none;
+  border-color: rgba(15, 118, 110, 0.45);
+  box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.08);
+}
+
+.overlay {
+  background: radial-gradient(circle at top, rgba(255, 255, 255, 0.88), rgba(248, 250, 252, 0.95));
+}
