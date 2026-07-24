@@ -984,7 +984,7 @@ async function reloadAndRender({ toastMessage = '', toastType = 'info' } = {}) {
 
 async function handleAuthSubmit(event) {
   event.preventDefault();
-  const form = event.currentTarget;
+  const form = event.target;
   const data = new FormData(form);
   const username = normalizeText(data.get('username'));
   const password = String(data.get('password') || '');
@@ -1040,7 +1040,7 @@ async function handleAuthSubmit(event) {
 
 async function handleTicketSave(event) {
   event.preventDefault();
-  const form = event.currentTarget;
+  const form = event.target;
   const data = new FormData(form);
   const mode = form.getAttribute('data-mode') || 'create';
   const ticketId = Number(form.getAttribute('data-ticket-id'));
@@ -1071,7 +1071,7 @@ async function handleTicketSave(event) {
 
 async function handleCompletionSave(event) {
   event.preventDefault();
-  const form = event.currentTarget;
+  const form = event.target;
   const ticketId = Number(form.getAttribute('data-ticket-id'));
   const data = new FormData(form);
   await completeTicket(ticketId, {
@@ -1091,7 +1091,7 @@ async function handleCompletionSave(event) {
 
 async function handleProfileSave(event) {
   event.preventDefault();
-  const data = new FormData(event.currentTarget);
+  const data = new FormData(event.target);
   const employeeName = normalizeText(data.get('employee_name'));
   const username = normalizeText(data.get('username'));
   const password = String(data.get('password') || '');
@@ -1111,7 +1111,7 @@ async function handleProfileSave(event) {
 
 async function handleSettingsSave(event) {
   event.preventDefault();
-  const data = new FormData(event.currentTarget);
+  const data = new FormData(event.target);
   const nextSettings = {
     ...state.settings,
     defaultPriority: String(data.get('defaultPriority') || state.settings.defaultPriority),
