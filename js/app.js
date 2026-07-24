@@ -185,7 +185,11 @@ async function loadData() {
     await upsertSettings(DEFAULT_SETTINGS);
   }
   const profiles = await getAll(STORES.profile);
-  state.profile = profiles[0] ? { ...profiles[0] } : null;
+  if (!profiles[0]) {
+    state.profile = await saveProfile({ employee_name: 'Demo Employee', username: 'admin' }, 'admin123');
+  } else {
+    state.profile = { ...profiles[0] };
+  }
   state.tickets = await listTickets();
   state.history = await getHistoryEntries();
   state.analytics = buildAnalytics(state.tickets, state.settings);
