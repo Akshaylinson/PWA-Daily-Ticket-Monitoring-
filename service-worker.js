@@ -1,22 +1,23 @@
 const CACHE_NAME = 'employee-work-tracker-v1';
+const SCOPE_URL = new URL('./', self.registration.scope);
+const APP_URL = (path) => new URL(path, SCOPE_URL).href;
 const APP_SHELL = [
-  '/',
-  '/index.html',
-  '/manifest.json',
-  '/assets/css/styles.css',
-  '/assets/icons/favicon.svg',
-  '/assets/icons/icon-192.svg',
-  '/assets/icons/icon-512.svg',
-  '/js/app.js',
-  '/js/constants.js',
-  '/js/utils.js',
-  '/js/db.js',
-  '/js/ticketManager.js',
-  '/js/analytics.js',
-  '/js/chartManager.js',
-  '/js/exportManager.js',
-  '/js/importManager.js',
-  '/js/ui.js'
+  APP_URL('index.html'),
+  APP_URL('manifest.json'),
+  APP_URL('assets/css/styles.css'),
+  APP_URL('assets/icons/favicon.svg'),
+  APP_URL('assets/icons/icon-192.svg'),
+  APP_URL('assets/icons/icon-512.svg'),
+  APP_URL('js/app.js'),
+  APP_URL('js/constants.js'),
+  APP_URL('js/utils.js'),
+  APP_URL('js/db.js'),
+  APP_URL('js/ticketManager.js'),
+  APP_URL('js/analytics.js'),
+  APP_URL('js/chartManager.js'),
+  APP_URL('js/exportManager.js'),
+  APP_URL('js/importManager.js'),
+  APP_URL('js/ui.js')
 ];
 
 const CDN_SHELL = [
@@ -70,7 +71,7 @@ self.addEventListener('fetch', (event) => {
       return response;
     } catch (error) {
       if (request.mode === 'navigate') {
-        return caches.match('/index.html');
+        return caches.match(APP_URL('index.html'));
       }
       throw error;
     }
