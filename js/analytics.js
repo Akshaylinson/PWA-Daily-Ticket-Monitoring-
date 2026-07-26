@@ -1,6 +1,7 @@
 import { STATUSES } from './constants.js';
 import { formatMinutes, groupBy, isSameDay, startOfMonth, startOfWeek, sum, todayISO, toDateInputValue } from './utils.js';
 import { getTicketMinutes, normalizeTicket } from './ticketManager.js';
+import { computeClearDays, computeStreaks, computeBadges, isClearToday } from './badges.js';
 
 function daysBetween(start, end) {
   const dates = [];
@@ -285,7 +286,7 @@ export function buildLongestSession(tickets) {
   return longest;
 }
 
-export function buildAnalytics(tickets = [], settings = {}) {
+export function buildAnalytics(tickets = [], settings = {}, presence = []) {
   const normalized = tickets.map(normalizeTicket);
   const now = new Date();
   const today = todayISO(now);
@@ -369,6 +370,11 @@ export function buildAnalytics(tickets = [], settings = {}) {
     values: averageDurationBuckets.values
   };
 
+  const clearDays = computeClearDays(tickets, presence);
+  const streaks = computeStreaks(clearDays);
+  const badges = computeBadges(tickets, clearDays, streaks);
+  const todayClear = isClearToday(tickets);
+
   return {
     kpis: {
       totalTickets: normalized.length,
@@ -387,7 +393,14 @@ export function buildAnalytics(tickets = [], settings = {}) {
       shortestTicket,
       mostWorkedCategory,
       longestSession: buildLongestSession(normalized),
-      missedTickets: missedTickets.length
+      missedTickets: missedTickets.length,
+      currentStreak: streaks.current,
+      longestStreak: streaks.longest,
+      clearDaysTotal: clearDays.size,
+      badgesEarned: badges.filter((b) => b.earned).length,
+      badges,
+      todayClear: todayClear.clear,
+      todayClearReason: todayClear.reason
     },
     charts: {
       dailyCompletion,
@@ -411,8 +424,8 @@ export function buildAnalytics(tickets = [], settings = {}) {
   };
 }
 
-export function buildStatisticsExport(tickets = [], settings = {}) {
-  return buildAnalytics(tickets, settings);
+export function buildStatisticsExport(tickets = [], settings = {}, presence = []) {
+  return buildAnalytics(tickets, settings, presence);
 }
 
 export function formatExtremeTicket(ticket) {

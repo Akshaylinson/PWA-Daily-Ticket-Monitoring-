@@ -19,6 +19,7 @@ export async function exportPackage(payload, filename = 'employee-package.zip') 
   zip.file('sticky-notes.json', JSON.stringify(payload.stickyNotes ?? [], null, 2));
   zip.file('statistics.json', JSON.stringify(payload.statistics ?? {}, null, 2));
   zip.file('settings.json', JSON.stringify(payload.settings ?? {}, null, 2));
+  zip.file('presence.json', JSON.stringify(payload.presence ?? [], null, 2));
   zip.file('metadata.json', JSON.stringify({
     app: APP_NAME,
     version: APP_VERSION,
@@ -27,7 +28,8 @@ export async function exportPackage(payload, filename = 'employee-package.zip') 
       tickets: Array.isArray(payload.tickets) ? payload.tickets.length : 0,
       history: Array.isArray(payload.history) ? payload.history.length : 0,
       journal: Array.isArray(payload.journal) ? payload.journal.length : 0,
-      stickyNotes: Array.isArray(payload.stickyNotes) ? payload.stickyNotes.length : 0
+      stickyNotes: Array.isArray(payload.stickyNotes) ? payload.stickyNotes.length : 0,
+      presence: Array.isArray(payload.presence) ? payload.presence.length : 0
     }
   }, null, 2));
 

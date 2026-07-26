@@ -1,5 +1,5 @@
 import { APP_NAME, CATEGORIES, DEFAULT_SETTINGS, PRIORITIES, ROUTES, STATUSES, STORES } from './constants.js';
-import { openDB, getAll, getSettingsMap, put, clear, upsertSettings } from './db.js';
+import { openDB, getAll, getSettingsMap, put, clear, upsertSettings, getPresenceEntries, upsertPresence } from './db.js';
 import {
   archiveTicket,
   completeTicket,
@@ -37,6 +37,7 @@ import {
   saveStickyNote
 } from './stickyNotesManager.js';
 import { buildAnalytics, buildStatisticsExport, formatExtremeTicket, buildHeatmapData, buildGoalVsActual, buildTicketAgingData, buildFocusScore, buildCategoryStackedBar, buildCompletionVelocity, buildLongestSession } from './analytics.js';
+import { isClearToday } from './badges.js';
 import { destroyAllCharts, renderCharts } from './chartManager.js';
 import { exportPackage } from './exportManager.js';
 import { importPackage } from './importManager.js';
@@ -84,7 +85,8 @@ const state = {
   history: [],
   journalEntries: [],
   stickyNotes: [],
-  analytics: buildAnalytics([], DEFAULT_SETTINGS),
+  analytics: buildAnalytics([], DEFAULT_SETTINGS, []),
+  presence: [],
   route: 'dashboard',
   ticketsView: 'table',
   draggingTicketId: null,
@@ -219,6 +221,13 @@ async function loadData() {
   state.history = await getHistoryEntries();
   state.journalEntries = await listJournalEntries();
   state.stickyNotes = await listStickyNotes();
+  state.presence = await getPresenceEntries();
+  const sessionAuth = sessionStorage.getItem('employee-work-tracker-auth') === '1';
+  state.authenticated = Boolean(sessionAuth && state.profile);
+  if (state.authenticated) {
+    await upsertPresence(todayISO());
+    state.presence = await getPresenceEntries();
+  }
   if (state.settings.autoRescheduleOverdue) {
     const today = todayISO();
     const overdue = state.tickets.filter((ticket) =>
@@ -230,7 +239,7 @@ async function loadData() {
     }
     if (overdue.length) state.tickets = await listTickets();
   }
-  state.analytics = buildAnalytics(state.tickets, state.settings);
+  state.analytics = buildAnalytics(state.tickets, state.settings, state.presence);
 }
 
 async function saveProfile(profile, passwordPlain = null) {
@@ -1126,8 +1135,49 @@ function dashboardPage() {
     { label: 'Hours Today', value: kpis.hoursToday, icon: 'clock-4', helper: 'Logged from sessions' },
     { label: 'Avg Duration', value: `${kpis.averageCompletionMinutes}m`, icon: 'timer-reset', helper: 'Average completed ticket' },
     { label: 'Completion %', value: `${kpis.completionPercentage}%`, icon: 'percent', helper: 'Completed vs total' },
-    { label: 'Working Total', value: `${kpis.totalWorkingHours}h`, icon: 'hourglass', helper: 'Across all local tickets' }
+    { label: 'Working Total', value: `${kpis.totalWorkingHours}h`, icon: 'hourglass', helper: 'Across all local tickets' },
+    { label: 'Clear Streak', value: `${kpis.currentStreak}d`, icon: 'flame', helper: kpis.longestStreak > 0 ? `Best: ${kpis.longestStreak}d` : 'Days with no pending tickets' },
+    { label: 'Badges Earned', value: kpis.badgesEarned, icon: 'award', helper: 'Achievements unlocked' }
   ];
+
+  const earnedBadges = (kpis.badges || []).filter((b) => b.earned);
+  const badgeShelf = earnedBadges.length ? `
+    <div class="mt-5 pt-4 border-t border-ink-100">
+      <div class="section-label mb-3">Achievements</div>
+      <div class="flex flex-wrap gap-2">
+        ${earnedBadges.map((b) => `
+          <div class="badge-chip" title="${escapeHtml(b.desc)}">
+            <span class="badge-emoji flex h-7 w-7 items-center justify-center rounded-lg bg-teal-50 text-teal-600"><i data-lucide="${b.icon}" class="h-3.5 w-3.5"></i></span>
+            <span class="badge-name">${escapeHtml(b.name)}</span>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  ` : `
+    <div class="mt-5 pt-4 border-t border-ink-100">
+      <div class="section-label mb-2">Achievements</div>
+      <p class="text-xs text-ink-400">Complete clear days and streaks to unlock badges.</p>
+    </div>
+  `;
+
+  const allBadges = (kpis.badges || []);
+  const badgeProgressGrid = allBadges.length ? `
+    <div class="mt-4 pt-4 border-t border-ink-100">
+      <div class="section-label mb-3">All Badges</div>
+      <div class="grid gap-2 sm:grid-cols-2">
+        ${allBadges.map((b) => `
+          <div class="badge-progress-row ${b.earned ? 'badge-earned' : 'badge-locked'}">
+            <span class="badge-progress-emoji flex h-7 w-7 items-center justify-center rounded-lg bg-teal-50 text-teal-600"><i data-lucide="${b.icon}" class="h-3.5 w-3.5"></i></span>
+            <div class="min-w-0 flex-1">
+              <div class="badge-progress-name">${escapeHtml(b.name)}</div>
+              <div class="badge-progress-desc">${escapeHtml(b.desc)}</div>
+            </div>
+            <span class="${b.earned ? 'badge-check-icon' : 'badge-lock-icon'}"><i data-lucide="${b.earned ? 'check' : 'lock'}" class="h-4 w-4"></i></span>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  ` : '';
 
   const summary = renderKeyValueList([
     { label: 'Longest Ticket', value: formatExtremeTicket(kpis.longestTicket) },
@@ -1151,6 +1201,8 @@ function dashboardPage() {
             ${renderPrimaryButton('Create Ticket', 'new-ticket')}
           </div>
           <div class="mt-5">${summary}</div>
+          ${badgeShelf}
+          ${badgeProgressGrid}
         </div>
         <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
           <h2 class="text-xl font-semibold text-ink-900">Current Working Ticket</h2>
@@ -1611,7 +1663,7 @@ function renderApp() {
   }
 
   state.route = currentRoute();
-  state.analytics = buildAnalytics(state.tickets, state.settings);
+  state.analytics = buildAnalytics(state.tickets, state.settings, state.presence);
   const { html, subtitle } = pageContent();
   renderShell(html, subtitle);
   mountCharts();
@@ -1839,6 +1891,7 @@ async function importWorkspace(file) {
   await clear(STORES.history);
   await clear(STORES.journal);
   await clear(STORES.stickyNotes);
+  await clear(STORES.presence);
   await clear(STORES.settings);
   await clear(STORES.profile);
 
@@ -1863,6 +1916,13 @@ async function importWorkspace(file) {
   }
   if (Array.isArray(data.stickyNotes)) {
     await replaceAllStickyNotes(data.stickyNotes);
+  }
+  if (Array.isArray(data.presence)) {
+    for (const entry of data.presence) {
+      if (entry && entry.date) {
+        await upsertPresence(entry.date, entry.timestamp || Date.now());
+      }
+    }
   }
 
   sessionStorage.removeItem('employee-work-tracker-auth');
@@ -2069,7 +2129,8 @@ function handleClick(event) {
         history: state.history,
         journal: state.journalEntries,
         stickyNotes: state.stickyNotes,
-        statistics: buildStatisticsExport(state.tickets, state.settings),
+        presence: state.presence,
+        statistics: buildStatisticsExport(state.tickets, state.settings, state.presence),
         settings: state.settings
       };
       await exportPackage(payload);
@@ -2227,6 +2288,23 @@ async function init() {
   bindGlobalEvents();
   renderApp();
   state.bootstrapped = true;
+
+  // Clear-day celebration toast - fires once per day across sessions
+  if (state.authenticated) {
+    const clearStatus = isClearToday(state.tickets);
+    const kpis = state.analytics.kpis;
+    const toastKey = `clear-day-toasted:${todayISO()}`;
+    if (clearStatus.clear && !localStorage.getItem(toastKey)) {
+      const streak = kpis.currentStreak || 0;
+      const msg = streak >= 3
+        ? `${streak}-day streak! You're on fire - no pending tickets today.`
+        : clearStatus.reason === 'free'
+          ? "You're all clear today! No tickets assigned - enjoy the breathing room."
+          : 'All done! Every ticket for today is completed. Great work!';
+      setTimeout(() => toast(msg, 'success'), 800);
+      localStorage.setItem(toastKey, '1');
+    }
+  }
 }
 
 init().catch((error) => {

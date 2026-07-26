@@ -1,4 +1,5 @@
 import { DB_NAME, DB_VERSION, STORES } from './constants.js';
+import { todayISO } from './utils.js';
 
 let dbPromise;
 
@@ -59,6 +60,10 @@ export async function openDB() {
         if (!db.objectStoreNames.contains(STORES.profile)) {
           db.createObjectStore(STORES.profile, { keyPath: 'id', autoIncrement: true });
         }
+
+        if (!db.objectStoreNames.contains(STORES.presence)) {
+          db.createObjectStore(STORES.presence, { keyPath: 'date' });
+        }
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -103,6 +108,14 @@ export async function remove(storeName, key) {
 
 export async function clear(storeName) {
   return storeAction(storeName, 'readwrite', (store) => openRequest(store.clear()));
+}
+
+export async function getPresenceEntries() {
+  return getAll(STORES.presence);
+}
+
+export async function upsertPresence(date = todayISO(), timestamp = Date.now()) {
+  return put(STORES.presence, { date, timestamp });
 }
 
 export async function bulkPut(storeName, items) {
