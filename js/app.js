@@ -834,15 +834,17 @@ function analyticsPage() {
       ])}
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
         <h2 class="text-xl font-semibold text-ink-900">Analytics Summary</h2>
-        <div class="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div class="mt-5">
           ${renderKeyValueList([
-            { label: 'Longest Ticket', value: formatExtremeTicket(a.kpis.longestTicket) },
-            { label: 'Shortest Ticket', value: formatExtremeTicket(a.kpis.shortestTicket) },
-            { label: 'Most Worked Category', value: a.kpis.mostWorkedCategory || '—' },
-            { label: 'Paused Tickets', value: a.kpis.paused },
-            { label: 'Pending Tickets', value: a.kpis.pending },
-            { label: 'Archived Tickets', value: a.kpis.archived }
-          ])}
+            { label: 'Longest Ticket', value: formatExtremeTicket(a.kpis.longestTicket), className: 'analytics-summary-card', valueClassName: 'analytics-summary-value analytics-summary-text' },
+            { label: 'Shortest Ticket', value: formatExtremeTicket(a.kpis.shortestTicket), className: 'analytics-summary-card', valueClassName: 'analytics-summary-value analytics-summary-text' },
+            { label: 'Most Worked Category', value: a.kpis.mostWorkedCategory || '—', className: 'analytics-summary-card', valueClassName: 'analytics-summary-value analytics-summary-text' },
+            { label: 'Paused Tickets', value: a.kpis.paused, className: 'analytics-summary-card', valueClassName: 'analytics-summary-value' },
+            { label: 'Pending Tickets', value: a.kpis.pending, className: 'analytics-summary-card', valueClassName: 'analytics-summary-value' },
+            { label: 'Archived Tickets', value: a.kpis.archived, className: 'analytics-summary-card', valueClassName: 'analytics-summary-value' }
+          ], {
+            gridClass: 'grid gap-3 sm:grid-cols-2 md:grid-cols-3'
+          })}
         </div>
       </section>
       <section class="grid gap-5 xl:grid-cols-2">
