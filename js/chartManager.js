@@ -2,13 +2,17 @@ const instances = new Map();
 
 const palette = [
   '#0f766e',
-  '#14b8a6',
   '#2563eb',
-  '#7c3aed',
   '#f59e0b',
   '#ef4444',
+  '#7c3aed',
+  '#0ea5e9',
   '#22c55e',
-  '#0ea5e9'
+  '#f97316',
+  '#14b8a6',
+  '#a855f7',
+  '#ec4899',
+  '#84cc16'
 ];
 
 function getChartClass() {
@@ -89,26 +93,31 @@ export function renderChart(target, spec) {
 
   destroyChart(target);
   const context = canvas.getContext('2d');
+  const isPie = spec.type === 'pie';
   const isDoughnut = spec.type === 'doughnut';
+  const isPielike = isPie || isDoughnut;
   const datasets = (spec.datasets || [{
     label: spec.label || '',
     data: spec.data || [],
-    borderColor: palette[0],
-    backgroundColor: isDoughnut
+    borderColor: isPielike ? '#ffffff' : palette[0],
+    backgroundColor: isPielike
       ? (spec.data || []).map((_, index) => palette[index % palette.length])
       : makeGradient(context, spec.color || palette[0]),
-    borderWidth: spec.type === 'line' ? 3 : 1,
-    borderRadius: 10,
-    fill: spec.type === 'line'
+    borderWidth: isPielike ? 2 : (spec.type === 'line' ? 3 : 1),
+    borderRadius: isPielike ? 0 : 10,
+    fill: spec.type === 'line',
+    hoverOffset: isPielike ? 8 : 0
   }]).map((dataset, index) => ({
     ...dataset,
     tension: dataset.tension ?? 0.35,
     pointRadius: dataset.pointRadius ?? (spec.type === 'line' ? 3 : 0),
     pointHoverRadius: dataset.pointHoverRadius ?? 5,
-    backgroundColor: dataset.backgroundColor || (isDoughnut
+    backgroundColor: dataset.backgroundColor || (isPielike
       ? (dataset.data || []).map((_, itemIndex) => palette[itemIndex % palette.length])
       : makeGradient(context, palette[index % palette.length])),
-    borderColor: dataset.borderColor || palette[index % palette.length]
+    borderColor: dataset.borderColor || (isPielike ? '#ffffff' : palette[index % palette.length]),
+    borderWidth: dataset.borderWidth ?? (isPielike ? 2 : undefined),
+    hoverOffset: dataset.hoverOffset ?? (isPielike ? 8 : 0)
   }));
 
   const baseOptions = themeConfig(spec.type, spec.labels || [], spec.data || [], spec.options || {});
@@ -121,6 +130,22 @@ export function renderChart(target, spec) {
       ...(baseOptions.plugins || {}),
       ...(spec.options?.plugins || {})
     };
+  }
+  if (isPielike) {
+    finalOptions.plugins = {
+      ...finalOptions.plugins,
+      tooltip: {
+        ...finalOptions.plugins?.tooltip,
+        callbacks: {
+          label: (ctx) => {
+            const total = ctx.dataset.data.reduce((a, b) => a + b, 0);
+            const pct = total ? Math.round((ctx.parsed / total) * 100) : 0;
+            return ` ${ctx.label}: ${ctx.formattedValue} (${pct}%)`;
+          }
+        }
+      }
+    };
+    finalOptions.layout = { padding: 8 };
   }
   if (baseOptions.scales || spec.options?.scales) {
     finalOptions.scales = {

@@ -1423,12 +1423,12 @@ function mountCharts() {
       options: { plugins: { legend: { display: false } } }
     };
     specs['dashboard-category-distribution'] = {
-      type: 'doughnut',
+      type: 'pie',
       labels: charts.categoryDistribution.labels,
       data: charts.categoryDistribution.values
     };
     specs['dashboard-priority-distribution'] = {
-      type: 'doughnut',
+      type: 'pie',
       labels: charts.priorityDistribution.labels,
       data: charts.priorityDistribution.values
     };
@@ -1507,12 +1507,12 @@ function mountCharts() {
       options: { plugins: { legend: { display: false } } }
     };
     specs['analytics-category-distribution'] = {
-      type: 'doughnut',
+      type: 'pie',
       labels: charts.categoryDistribution.labels,
       data: charts.categoryDistribution.values
     };
     specs['analytics-priority-distribution'] = {
-      type: 'doughnut',
+      type: 'pie',
       labels: charts.priorityDistribution.labels,
       data: charts.priorityDistribution.values
     };
