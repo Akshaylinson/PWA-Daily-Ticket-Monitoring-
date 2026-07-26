@@ -479,6 +479,80 @@ body {
   transform: scale(0.985);
 }
 
+.tickets-view-toggle {
+  padding: 0.55rem 0.9rem;
+  border-radius: 0.95rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #475569;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.tickets-view-toggle:hover {
+  background: rgba(15, 118, 110, 0.06);
+  color: #0f766e;
+}
+
+.tickets-view-toggle.is-active {
+  background: linear-gradient(135deg, rgba(15, 118, 110, 0.12), rgba(15, 118, 110, 0.06));
+  color: #0f766e;
+  box-shadow: inset 0 0 0 1px rgba(15, 118, 110, 0.16);
+}
+
+.kanban-board {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  align-items: start;
+}
+
+@media (min-width: 900px) {
+  .kanban-board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1440px) {
+  .kanban-board {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.kanban-column {
+  min-height: 28rem;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+
+.kanban-column:hover {
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06);
+}
+
+.kanban-dropzone {
+  min-height: 22rem;
+  border-radius: 1.25rem;
+  transition: background-color 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.kanban-dropzone.is-drag-over {
+  background: rgba(240, 253, 250, 0.72);
+  box-shadow: inset 0 0 0 2px rgba(15, 118, 110, 0.22);
+}
+
+.kanban-card {
+  cursor: grab;
+  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.kanban-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+  border-color: rgba(15, 118, 110, 0.18);
+}
+
+.kanban-card:active {
+  cursor: grabbing;
+}
+
 .sticky-notes-board {
   display: grid;
   gap: 1rem;

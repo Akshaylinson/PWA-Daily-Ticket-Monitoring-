@@ -11,6 +11,7 @@ import {
   getSubtaskProgress,
   listTickets,
   normalizeTicket,
+  moveTicketToStatus,
   pauseTicket,
   replaceAllHistory,
   replaceAllTickets,
@@ -85,6 +86,8 @@ const state = {
   stickyNotes: [],
   analytics: buildAnalytics([], DEFAULT_SETTINGS),
   route: 'dashboard',
+  ticketsView: 'table',
+  draggingTicketId: null,
   journalDate: todayISO(),
   filters: {
     search: '',
@@ -987,6 +990,94 @@ function ticketMiniList(list, emptyTitle, emptyBody, gridClass = 'ticket-mini-gr
   `).join('')}</div>`;
 }
 
+function kanbanDescPreview(text) {
+  if (!text) return { short: 'No description', truncated: false };
+  const words = text.trim().split(/\s+/);
+  if (words.length <= 20) return { short: text, truncated: false };
+  return { short: words.slice(0, 20).join(' ') + '\u2026', truncated: true };
+}
+
+function ticketKanbanCard(ticket) {
+  const progress = subtaskProgress(ticket);
+  const desc = kanbanDescPreview(ticket.description);
+  return `
+    <article
+      class="kanban-card rounded-[1.5rem] border border-ink-200 bg-white/88 p-4 shadow-sm"
+      draggable="true"
+      data-ticket-draggable="true"
+      data-ticket-id="${ticket.id}"
+    >
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <button data-action="view-ticket" data-id="${ticket.id}" class="ticket-mini-title text-left text-sm font-semibold text-ink-900 hover:text-teal-700">${escapeHtml(ticket.title)}</button>
+          <div class="mt-1 text-xs text-ink-500">${escapeHtml(ticket.category || 'General')}</div>
+        </div>
+        ${statusPill(ticket.status)}
+      </div>
+      <p class="mt-3 text-sm text-ink-600">${escapeHtml(desc.short)}${desc.truncated ? ` <button data-action="view-ticket" data-id="${ticket.id}" class="text-xs font-semibold text-teal-600 hover:underline">Show more</button>` : ''}</p>
+      ${progress ? `
+        <div class="mt-4 rounded-2xl bg-ink-50/80 p-3">
+          <div class="flex items-center justify-between text-xs font-medium text-ink-500">
+            <span>Subtasks</span>
+            <span>${progress.done}/${progress.total}</span>
+          </div>
+          <div class="mt-2 h-2 overflow-hidden rounded-full bg-ink-100">
+            <div class="h-full rounded-full bg-teal-600" style="width:${progress.pct}%"></div>
+          </div>
+        </div>
+      ` : ''}
+      <div class="mt-4 flex items-end justify-between gap-3 text-xs text-ink-500">
+        <span>${escapeHtml(ticket.planned_date || 'No date')}</span>
+        <span class="font-semibold text-ink-900">${formatMinutes(ticket.total_working_minutes || 0)}</span>
+      </div>
+      <div class="mt-4 flex flex-wrap gap-2">
+        <button data-action="view-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Details</button>
+        <button data-action="edit-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Edit</button>
+      </div>
+    </article>
+  `;
+}
+
+function kanbanColumn(title, status, tickets) {
+  const count = tickets.length;
+  return `
+    <section class="kanban-column rounded-[1.7rem] border border-ink-200 bg-white/70 p-4">
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <h3 class="text-sm font-semibold uppercase tracking-[0.18em] text-ink-500">${escapeHtml(title)}</h3>
+          <p class="mt-1 text-xs text-ink-400">${count} ticket${count === 1 ? '' : 's'}</p>
+        </div>
+        <span class="rounded-full border border-teal-100 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-700">${count}</span>
+      </div>
+      <div class="kanban-dropzone mt-4 space-y-3" data-drop-status="${status}">
+        ${tickets.length ? tickets.map((ticket) => ticketKanbanCard(ticket)).join('') : `
+          <div class="rounded-[1.4rem] border border-dashed border-ink-200 bg-ink-50/60 px-4 py-8 text-center text-sm text-ink-500">
+            Drop ticket here
+          </div>
+        `}
+      </div>
+    </section>
+  `;
+}
+
+function ticketKanbanBoard(list) {
+  const grouped = {
+    [STATUSES.PLANNED]: list.filter((ticket) => ticket.status === STATUSES.PLANNED),
+    [STATUSES.WORKING]: list.filter((ticket) => ticket.status === STATUSES.WORKING),
+    [STATUSES.PAUSED]: list.filter((ticket) => ticket.status === STATUSES.PAUSED),
+    [STATUSES.COMPLETED]: list.filter((ticket) => ticket.status === STATUSES.COMPLETED)
+  };
+
+  return `
+    <div class="kanban-board">
+      ${kanbanColumn('Planned', STATUSES.PLANNED, grouped[STATUSES.PLANNED])}
+      ${kanbanColumn('Working', STATUSES.WORKING, grouped[STATUSES.WORKING])}
+      ${kanbanColumn('Paused', STATUSES.PAUSED, grouped[STATUSES.PAUSED])}
+      ${kanbanColumn('Completed', STATUSES.COMPLETED, grouped[STATUSES.COMPLETED])}
+    </div>
+  `;
+}
+
 function dashboardPage() {
   const analytics = state.analytics;
   const kpis = analytics.kpis;
@@ -1135,6 +1226,7 @@ function todayPage() {
 
 function ticketsPage() {
   const filtered = filterTickets(state.tickets, state.filters);
+  const isBoardView = state.ticketsView === 'board';
   return `
     <div class="space-y-5">
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6 space-y-5">
@@ -1143,15 +1235,21 @@ function ticketsPage() {
             <h2 class="text-xl font-semibold text-ink-900">Tickets</h2>
             <p class="mt-1 text-sm text-ink-500">Create, edit, start, pause, resume, complete, duplicate tomorrow, or archive local tickets.</p>
           </div>
-          <div class="flex flex-wrap gap-2">
-            ${renderPrimaryButton('Create Ticket', 'new-ticket')}
-            ${renderButton('Refresh', 'refresh-data')}
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="inline-flex rounded-2xl border border-ink-200 bg-white/80 p-1">
+              <button data-action="set-tickets-view" data-view="table" class="tickets-view-toggle ${isBoardView ? '' : 'is-active'}">Table</button>
+              <button data-action="set-tickets-view" data-view="board" class="tickets-view-toggle ${isBoardView ? 'is-active' : ''}">Board</button>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              ${renderPrimaryButton('Create Ticket', 'new-ticket')}
+              ${renderButton('Refresh', 'refresh-data')}
+            </div>
           </div>
         </div>
         ${renderSearchBar({ filters: state.filters, categories: uniqueCategories() })}
       </section>
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
-        ${ticketTable(filtered)}
+        ${isBoardView ? ticketKanbanBoard(filtered.filter((ticket) => ticket.status !== STATUSES.ARCHIVED)) : ticketTable(filtered)}
       </section>
     </div>
   `;
@@ -1735,6 +1833,11 @@ function handleClick(event) {
     document.getElementById('ticket-form')?.requestSubmit();
     return;
   }
+  if (action === 'set-tickets-view') {
+    state.ticketsView = String(actionNode.dataset.view || 'table');
+    renderApp();
+    return;
+  }
   if (action === 'save-journal') {
     document.getElementById('journal-form')?.requestSubmit();
     return;
@@ -1826,6 +1929,50 @@ function handleChange(event) {
   }
 }
 
+function handleDragStart(event) {
+  const card = event.target.closest?.('[data-ticket-draggable="true"]');
+  if (!card) return;
+  state.draggingTicketId = String(card.dataset.ticketId || '');
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', state.draggingTicketId);
+}
+
+function handleDragOver(event) {
+  const zone = event.target.closest?.('[data-drop-status]');
+  if (!zone || state.route !== 'tickets' || state.ticketsView !== 'board') return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  document.querySelectorAll('.kanban-dropzone.is-drag-over').forEach((node) => {
+    if (node !== zone) node.classList.remove('is-drag-over');
+  });
+  zone.classList.add('is-drag-over');
+}
+
+function handleDrop(event) {
+  const zone = event.target.closest?.('[data-drop-status]');
+  if (!zone || state.route !== 'tickets' || state.ticketsView !== 'board') return;
+  event.preventDefault();
+  const targetStatus = zone.dataset.dropStatus;
+  const ticketId = state.draggingTicketId || event.dataTransfer.getData('text/plain');
+  const currentTicket = state.tickets.find((ticket) => String(ticket.id) === String(ticketId));
+  zone.classList.remove('is-drag-over');
+  state.draggingTicketId = null;
+  if (!ticketId) return;
+  if (currentTicket && currentTicket.status === targetStatus) return;
+  moveTicketToStatus(ticketId, targetStatus)
+    .then(async (updated) => {
+      if (!updated) return;
+      toast(`Moved to ${targetStatus}.`, 'success');
+      await reloadAndRender();
+    })
+    .catch((error) => toast(error.message || 'Unable to move ticket.', 'danger'));
+}
+
+function handleDragEnd() {
+  state.draggingTicketId = null;
+  document.querySelectorAll('.kanban-dropzone.is-drag-over').forEach((node) => node.classList.remove('is-drag-over'));
+}
+
 function handleSubmit(event) {
   if (event.target.id === 'auth-form') {
     handleAuthSubmit(event).catch((error) => renderAuth(error.message || 'Login failed.'));
@@ -1853,6 +2000,10 @@ function bindGlobalEvents() {
   document.addEventListener('click', handleClick);
   document.addEventListener('input', handleInput);
   document.addEventListener('change', handleChange);
+  document.addEventListener('dragstart', handleDragStart);
+  document.addEventListener('dragover', handleDragOver);
+  document.addEventListener('drop', handleDrop);
+  document.addEventListener('dragend', handleDragEnd);
   document.addEventListener('submit', handleSubmit);
   window.addEventListener('hashchange', () => {
     if (state.authenticated) renderApp();

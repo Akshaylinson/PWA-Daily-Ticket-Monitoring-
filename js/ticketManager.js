@@ -327,6 +327,42 @@ export async function archiveTicket(id) {
   });
 }
 
+export async function moveTicketToStatus(id, targetStatus) {
+  const ticketId = Number.isNaN(Number(id)) ? id : Number(id);
+  const ticket = await getTicket(ticketId);
+  if (!ticket || ticket.status === STATUSES.ARCHIVED) return ticket;
+
+  const nextStatus = Object.values(STATUSES).includes(targetStatus) ? targetStatus : STATUSES.PLANNED;
+  if (ticket.status === nextStatus) return ticket;
+
+  const now = new Date().toISOString();
+  const fromStatus = ticket.status;
+
+  if (ticket.status === STATUSES.WORKING && ticket.started_at) {
+    ticket.sessions = [
+      ...ticket.sessions,
+      { id: uid('session-'), start: ticket.started_at, end: now, duration: minutesBetween(ticket.started_at, now) }
+    ];
+  }
+
+  ticket.status = nextStatus;
+  ticket.completed_at = nextStatus === STATUSES.COMPLETED ? now : null;
+  ticket.started_at = nextStatus === STATUSES.WORKING ? now : null;
+  ticket.paused_at = nextStatus === STATUSES.PAUSED ? now : null;
+  ticket.archived_at = null;
+
+  return saveTicket(ticket, {
+    action: 'ticket_moved',
+    ticket_id: ticket.id,
+    ticket_title: ticket.title,
+    status: ticket.status,
+    ticket_category: ticket.category,
+    ticket_priority: ticket.priority,
+    duration_minutes: getTicketMinutes(ticket),
+    details: `Moved "${ticket.title}" from ${fromStatus} to ${nextStatus}.`
+  });
+}
+
 export async function duplicateForTomorrow(id) {
   const ticket = await getTicket(id);
   if (!ticket) return null;
