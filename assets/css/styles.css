@@ -444,6 +444,26 @@ body {
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
+.subtask-editor-row {
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+
+.subtask-editor-row:hover {
+  border-color: rgba(148, 163, 184, 0.45);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+  transform: translateY(-1px);
+}
+
+.subtask-checklist-item {
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
+}
+
+.subtask-checklist-item:hover {
+  border-color: rgba(148, 163, 184, 0.42);
+  background: rgba(248, 250, 252, 0.92);
+  transform: translateY(-1px);
+}
+
 .btn-primary {
   background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%);
   box-shadow: 0 2px 10px rgba(15, 118, 110, 0.18);

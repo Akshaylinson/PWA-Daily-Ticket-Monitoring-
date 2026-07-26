@@ -8,6 +8,7 @@ import {
   duplicateForTomorrow,
   getHistoryEntries,
   getTicket,
+  getSubtaskProgress,
   listTickets,
   normalizeTicket,
   pauseTicket,
@@ -15,6 +16,7 @@ import {
   replaceAllTickets,
   resumeTicket,
   startTicket,
+  toggleSubtask,
   updateTicket,
   addHistoryEntry
 } from './ticketManager.js';
@@ -111,7 +113,8 @@ function ticketText(ticket) {
     ticket.feedback?.summary,
     ticket.feedback?.problems,
     ticket.feedback?.review,
-    ticket.feedback?.notes
+    ticket.feedback?.notes,
+    ...(ticket.subtasks || []).map((subtask) => subtask.title)
   ]
     .filter(Boolean)
     .join(' ')
@@ -279,6 +282,7 @@ function todayTickets() {
 
 function ticketRow(ticket) {
   const actions = [];
+  const progress = subtaskProgress(ticket);
   if (ticket.status === STATUSES.PLANNED) actions.push(`<button data-action="start-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Start</button>`);
   if (ticket.status === STATUSES.WORKING) actions.push(`<button data-action="pause-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Pause</button>`);
   if (ticket.status === STATUSES.PAUSED) actions.push(`<button data-action="resume-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Resume</button>`);
@@ -292,6 +296,12 @@ function ticketRow(ticket) {
       <td class="px-4 py-4">
         <button data-action="view-ticket" data-id="${ticket.id}" class="text-left font-semibold text-ink-900 hover:text-teal-700">${escapeHtml(ticket.title)}</button>
         <div class="mt-1 text-xs text-ink-500">${escapeHtml(ticket.description || 'No description yet')}</div>
+        ${progress ? `
+          <div class="mt-2 flex items-center gap-2 text-xs text-ink-500">
+            <span class="rounded-full bg-teal-50 px-2 py-0.5 font-semibold text-teal-700">${progress.pct}%</span>
+            <span>${progress.done}/${progress.total} subtasks</span>
+          </div>
+        ` : ''}
       </td>
       <td class="px-4 py-4">${escapeHtml(ticket.category || 'General')}</td>
       <td class="px-4 py-4">${escapeHtml(ticket.priority || 'Medium')}</td>
@@ -342,11 +352,135 @@ function sessionList(ticket) {
   `;
 }
 
+function subtaskProgress(ticket) {
+  return ticket.subtask_progress || getSubtaskProgress(ticket);
+}
+
+function subtaskRowTemplate(subtask = {}, index = 0) {
+  const title = escapeHtml(subtask.title || '');
+  const checked = subtask.done || subtask.completed ? 'checked' : '';
+  return `
+    <div class="subtask-editor-row grid gap-3 rounded-2xl border border-ink-200 bg-white/80 p-3 md:grid-cols-[auto_minmax(0,1fr)_auto] md:items-center" data-subtask-row>
+      <label class="flex items-center justify-center rounded-xl border border-ink-200 bg-ink-50 px-3 py-2 text-ink-500">
+        <input type="checkbox" class="h-4 w-4 rounded border-ink-300 text-teal-600 focus:ring-teal-500" data-subtask-done ${checked} />
+      </label>
+      <input type="text" class="control w-full px-4 py-3" data-subtask-title placeholder="Subtask ${index + 1}" value="${title}" />
+      <button type="button" class="control px-3 py-3 text-xs font-semibold text-rose-700" data-subtask-action="remove">Remove</button>
+    </div>
+  `;
+}
+
+function renderSubtaskEditor(subtasks = []) {
+  return `
+    <section class="rounded-3xl border border-ink-200 bg-white/80 p-4">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h4 class="font-semibold text-ink-900">Subtasks</h4>
+          <p class="mt-1 text-sm text-ink-500">Optional checklist items for this ticket.</p>
+        </div>
+        <button type="button" class="control px-3 py-2 text-xs font-semibold" data-subtask-action="add">Add subtask</button>
+      </div>
+      <div class="mt-4 space-y-3" data-subtask-list>
+        ${subtasks.length ? subtasks.map((subtask, index) => subtaskRowTemplate(subtask, index + 1)).join('') : `
+          <div class="rounded-2xl border border-dashed border-ink-200 bg-ink-50/60 px-4 py-5 text-sm text-ink-500" data-subtask-empty>
+            No subtasks yet. Add one if this client ticket needs a checklist.
+          </div>
+        `}
+      </div>
+    </section>
+  `;
+}
+
+function subtaskEmptyState() {
+  return `
+    <div class="rounded-2xl border border-dashed border-ink-200 bg-ink-50/60 px-4 py-5 text-sm text-ink-500" data-subtask-empty>
+      No subtasks yet. Add one if this client ticket needs a checklist.
+    </div>
+  `;
+}
+
+function addSubtaskEditorRow(form, subtask = {}) {
+  const list = form.querySelector('[data-subtask-list]');
+  if (!list) return;
+  list.querySelector('[data-subtask-empty]')?.remove();
+  const wrapper = document.createElement('div');
+  wrapper.innerHTML = subtaskRowTemplate(subtask, list.querySelectorAll('[data-subtask-row]').length + 1);
+  list.appendChild(wrapper.firstElementChild);
+}
+
+function removeSubtaskEditorRow(button) {
+  const row = button.closest('[data-subtask-row]');
+  const list = button.closest('[data-subtask-list]');
+  row?.remove();
+  if (list && !list.querySelector('[data-subtask-row]')) {
+    list.innerHTML = subtaskEmptyState();
+  }
+}
+
+function readSubtasksFromForm(form) {
+  return Array.from(form.querySelectorAll('[data-subtask-row]'))
+    .map((row) => {
+      const title = normalizeText(row.querySelector('[data-subtask-title]')?.value || '');
+      if (!title) return null;
+      return {
+        title,
+        done: Boolean(row.querySelector('[data-subtask-done]')?.checked)
+      };
+    })
+    .filter(Boolean);
+}
+
+function renderSubtaskChecklist(ticket) {
+  const progress = subtaskProgress(ticket);
+  if (!progress || !ticket.subtasks?.length) {
+    return renderEmptyState('No subtasks yet', 'This ticket does not have a checklist. Add subtasks in edit mode if needed.');
+  }
+  const checklistLocked = ticket.status === STATUSES.COMPLETED || ticket.status === STATUSES.ARCHIVED;
+
+  return `
+    <section class="rounded-3xl border border-ink-200 bg-white/80 p-4">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h4 class="font-semibold text-ink-900">Subtasks</h4>
+          <p class="mt-1 text-sm text-ink-500">${progress.done} of ${progress.total} completed</p>
+        </div>
+        <div class="rounded-full border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-700">${progress.pct}% complete</div>
+      </div>
+      <div class="mt-4">
+        <div class="flex items-center justify-between text-xs font-medium text-ink-500">
+          <span>Progress</span>
+          <span>${progress.done}/${progress.total}</span>
+        </div>
+        <div class="mt-2 h-2 overflow-hidden rounded-full bg-ink-100">
+          <div class="h-full rounded-full bg-teal-600 transition-all" style="width:${progress.pct}%"></div>
+        </div>
+      </div>
+      <div class="mt-4 space-y-3">
+        ${ticket.subtasks.map((subtask) => `
+          <label class="subtask-checklist-item flex items-start gap-3 rounded-2xl border border-ink-200 bg-ink-50/60 p-3">
+            <input
+              type="checkbox"
+              class="mt-1 h-4 w-4 rounded border-ink-300 text-teal-600 focus:ring-teal-500 ${checklistLocked ? 'cursor-not-allowed opacity-70' : ''}"
+              data-subtask-toggle
+              data-ticket-id="${ticket.id}"
+              data-subtask-id="${subtask.id}"
+              ${checklistLocked ? 'disabled' : ''}
+              ${subtask.done || subtask.completed ? 'checked' : ''}
+            />
+            <span class="min-w-0 flex-1 ${subtask.done || subtask.completed ? 'text-ink-400 line-through' : 'text-ink-800'}">${escapeHtml(subtask.title || 'Untitled subtask')}</span>
+          </label>
+        `).join('')}
+      </div>
+    </section>
+  `;
+}
+
 function ticketDetails(ticket) {
   const live = ticket.status === STATUSES.WORKING && ticket.started_at
     ? `<div class="rounded-2xl border border-teal-200 bg-teal-50 p-4 text-teal-900"><div class="text-xs uppercase tracking-[0.18em]">Live timer</div><div class="live-timer-clock mt-1 font-mono text-2xl font-semibold tabular-nums" data-live-timer-start="${ticket.started_at}">00:00:00</div></div>`
     : '';
   const feedback = ticket.feedback || {};
+  const progress = subtaskProgress(ticket);
   return `
     <div class="space-y-5">
       ${renderKeyValueList([
@@ -370,6 +504,12 @@ function ticketDetails(ticket) {
           <p class="mt-2 whitespace-pre-wrap text-sm text-ink-600">${escapeHtml(ticket.completion_notes || '—')}</p>
         </div>
       </div>
+      ${progress ? renderSubtaskChecklist(ticket) : `
+        <div class="rounded-3xl border border-ink-200 bg-white/80 p-4">
+          <h4 class="font-semibold text-ink-900">Subtask Progress</h4>
+          <p class="mt-2 text-sm text-ink-500">No subtasks have been added to this ticket.</p>
+        </div>
+      `}
       <div class="rounded-3xl border border-ink-200 bg-white/80 p-4">
         <h4 class="font-semibold text-ink-900">Feedback</h4>
         <div class="mt-3 grid gap-3 md:grid-cols-2">
@@ -439,6 +579,7 @@ function ticketModal(ticket = null, mode = 'create') {
           <input name="planned_date" type="date" class="control w-full px-4 py-3" value="${escapeHtml(values.planned_date || tomorrowISO())}" required />
         </div>
       </div>
+      ${renderSubtaskEditor(values.subtasks || [])}
       <p class="text-sm text-ink-500">This ticket is saved locally in IndexedDB and can be started, paused, resumed, completed, duplicated, or archived later.</p>
     </form>
   `;
@@ -563,15 +704,13 @@ function exportPage() {
           ${renderPrimaryButton('Export ZIP', 'export-package')}
           ${renderButton('Refresh data', 'refresh-data')}
         </div>
-        <div class="mt-6 grid gap-3 md:grid-cols-3">
-          ${renderKeyValueList([
-            { label: 'Tickets', value: state.tickets.length, className: 'export-summary-card', valueClassName: 'export-summary-value' },
-            { label: 'History Entries', value: state.history.length, className: 'export-summary-card', valueClassName: 'export-summary-value' },
-            { label: 'Completion %', value: `${state.analytics.kpis.completionPercentage}%`, className: 'export-summary-card', valueClassName: 'export-summary-value' }
-          ], {
-            gridClass: 'grid gap-3 sm:grid-cols-2 md:grid-cols-3'
-          })}
-        </div>
+        ${renderKeyValueList([
+          { label: 'Tickets', value: state.tickets.length, className: 'export-summary-card', valueClassName: 'export-summary-value' },
+          { label: 'History Entries', value: state.history.length, className: 'export-summary-card', valueClassName: 'export-summary-value' },
+          { label: 'Completion %', value: `${state.analytics.kpis.completionPercentage}%`, className: 'export-summary-card', valueClassName: 'export-summary-value' }
+        ], {
+          gridClass: 'mt-6 grid gap-3 sm:grid-cols-2 md:grid-cols-3'
+        })}
       </section>
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
         <h2 class="text-xl font-semibold text-ink-900">Import Package</h2>
@@ -1057,7 +1196,8 @@ async function handleTicketSave(event) {
     description: normalizeText(data.get('description')),
     category: normalizeText(data.get('category')) || state.settings.defaultCategory,
     priority: normalizeText(data.get('priority')) || state.settings.defaultPriority,
-    planned_date: String(data.get('planned_date') || todayISO())
+    planned_date: String(data.get('planned_date') || todayISO()),
+    subtasks: readSubtasksFromForm(form)
   };
 
   if (!payload.title) {
@@ -1250,6 +1390,18 @@ function updateFilterField(field, value) {
 }
 
 function handleClick(event) {
+  const subtaskActionNode = event.target.closest('[data-subtask-action]');
+  if (subtaskActionNode) {
+    const form = subtaskActionNode.closest('#ticket-form');
+    if (!form) return;
+    const subtaskAction = subtaskActionNode.dataset.subtaskAction;
+    if (subtaskAction === 'add') {
+      addSubtaskEditorRow(form);
+    } else if (subtaskAction === 'remove') {
+      removeSubtaskEditorRow(subtaskActionNode);
+    }
+    return;
+  }
   const actionNode = event.target.closest('[data-action]');
   if (!actionNode) return;
   const { action, id } = actionNode.dataset;
@@ -1308,6 +1460,20 @@ function handleInput(event) {
 
 function handleChange(event) {
   const target = event.target;
+  const subtaskToggleNode = target?.closest('[data-subtask-toggle]');
+  if (subtaskToggleNode) {
+    const ticketId = Number(subtaskToggleNode.dataset.ticketId);
+    const subtaskId = subtaskToggleNode.dataset.subtaskId;
+    (async () => {
+      const updated = await toggleSubtask(ticketId, subtaskId);
+      await reloadAndRender();
+      await openTicketDetails(ticketId);
+      if (updated?.status === STATUSES.COMPLETED) {
+        toast('Ticket completed from subtasks.', 'success');
+      }
+    })().catch((error) => toast(error.message || 'Unable to update subtask.', 'danger'));
+    return;
+  }
   if (target?.id === 'import-file' && target.files?.[0]) {
     importWorkspace(target.files[0]).catch((error) => toast(error.message || 'Import failed.', 'danger'));
   }

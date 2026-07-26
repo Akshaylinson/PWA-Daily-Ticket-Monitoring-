@@ -7,15 +7,34 @@ function asArray(value) {
 }
 
 function emptyFeedback() {
+  return { summary: '', problems: '', review: '', notes: '' };
+}
+
+function normalizeSubtask(subtask = {}) {
+  const completed = typeof subtask.completed === 'boolean' ? subtask.completed : Boolean(subtask.done);
   return {
-    summary: '',
-    problems: '',
-    review: '',
-    notes: ''
+    id: subtask.id || uid('st-'),
+    title: normalizeText(subtask.title),
+    done: completed,
+    completed
+  };
+}
+
+function computeSubtaskProgress(subtasks = []) {
+  if (!subtasks.length) return null;
+  const done = subtasks.filter((st) => st.done || st.completed).length;
+  return {
+    done,
+    total: subtasks.length,
+    pct: Math.round((done / subtasks.length) * 100),
+    allDone: done === subtasks.length
   };
 }
 
 export function normalizeTicket(ticket = {}) {
+  const subtasks = asArray(ticket.subtasks)
+    .map(normalizeSubtask)
+    .filter((st) => st.title || st.done || st.completed);
   return {
     id: ticket.id,
     title: normalizeText(ticket.title),
@@ -36,6 +55,8 @@ export function normalizeTicket(ticket = {}) {
       end: session.end || null,
       duration: Number.isFinite(session.duration) ? session.duration : 0
     })),
+    subtasks,
+    subtask_progress: computeSubtaskProgress(subtasks),
     completion_notes: normalizeText(ticket.completion_notes || ''),
     feedback: ticket.feedback && typeof ticket.feedback === 'object' ? {
       ...emptyFeedback(),
@@ -60,6 +81,13 @@ export function getTicketMinutes(ticket, now = new Date()) {
   return completedSessions + liveSession;
 }
 
+export function getSubtaskProgress(ticket) {
+  const subtasks = asArray(ticket.subtasks).map(normalizeSubtask).filter((st) => st.title || st.done || st.completed);
+  if (!subtasks.length) return null;
+  const done = subtasks.filter((st) => st.done || st.completed).length;
+  return { done, total: subtasks.length, pct: Math.round((done / subtasks.length) * 100), allDone: done === subtasks.length };
+}
+
 export function getTicketDisplayStatus(ticket) {
   return normalizeTicket(ticket).status;
 }
@@ -76,11 +104,10 @@ async function recordHistory(entry) {
 async function saveTicket(ticket, historyEntry) {
   const normalized = normalizeTicket(ticket);
   normalized.total_working_minutes = getTicketMinutes(normalized);
+  normalized.subtask_progress = getSubtaskProgress(normalized);
   normalized.updated_timestamp = Date.now();
   await put(STORES.tickets, normalized);
-  if (historyEntry) {
-    await recordHistory(historyEntry);
-  }
+  if (historyEntry) await recordHistory(historyEntry);
   return normalized;
 }
 
@@ -102,6 +129,7 @@ export async function createTicket(input) {
     created_timestamp: Date.now(),
     updated_timestamp: Date.now(),
     sessions: [],
+    subtasks: asArray(input.subtasks),
     total_working_minutes: 0,
     feedback: emptyFeedback()
   });
@@ -124,12 +152,7 @@ export async function createTicket(input) {
 export async function updateTicket(id, changes) {
   const current = await getTicket(id);
   if (!current) return null;
-  const merged = normalizeTicket({
-    ...current,
-    ...changes,
-    id,
-    updated_timestamp: Date.now()
-  });
+  const merged = normalizeTicket({ ...current, ...changes, id, updated_timestamp: Date.now() });
   if (current.status === STATUSES.WORKING && current.started_at) {
     merged.started_at = current.started_at;
   }
@@ -146,6 +169,22 @@ export async function updateTicket(id, changes) {
     details: `Updated ticket "${merged.title}".`
   });
   return merged;
+}
+
+export async function toggleSubtask(ticketId, subtaskId) {
+  const ticket = await getTicket(ticketId);
+  if (!ticket) return null;
+  ticket.subtasks = ticket.subtasks.map((st) =>
+    st.id === subtaskId ? { ...st, done: !Boolean(st.done || st.completed), completed: !Boolean(st.done || st.completed) } : st
+  );
+  const saved = await saveTicket(ticket, null);
+  const progress = getSubtaskProgress(saved);
+  if (progress?.allDone && saved.status !== STATUSES.COMPLETED && saved.status !== STATUSES.ARCHIVED && (saved.status === STATUSES.WORKING || saved.status === STATUSES.PAUSED)) {
+    return completeTicket(saved.id, {
+      completion_notes: saved.completion_notes || 'Completed via subtasks.'
+    });
+  }
+  return saved;
 }
 
 export async function deleteTicket(id) {
@@ -171,7 +210,7 @@ export async function startTicket(id) {
   ticket.status = STATUSES.WORKING;
   ticket.started_at = new Date().toISOString();
   ticket.paused_at = null;
-  const saved = await saveTicket(ticket, {
+  return saveTicket(ticket, {
     action: 'ticket_started',
     ticket_id: ticket.id,
     ticket_title: ticket.title,
@@ -181,7 +220,6 @@ export async function startTicket(id) {
     duration_minutes: ticket.total_working_minutes,
     details: `Started working on "${ticket.title}".`
   });
-  return saved;
 }
 
 export async function pauseTicket(id) {
@@ -198,7 +236,7 @@ export async function pauseTicket(id) {
   ticket.status = STATUSES.PAUSED;
   ticket.started_at = null;
   ticket.paused_at = now;
-  const saved = await saveTicket(ticket, {
+  return saveTicket(ticket, {
     action: 'ticket_paused',
     ticket_id: ticket.id,
     ticket_title: ticket.title,
@@ -208,7 +246,6 @@ export async function pauseTicket(id) {
     duration_minutes: ticket.total_working_minutes,
     details: `Paused "${ticket.title}" after ${session.duration} minutes.`
   });
-  return saved;
 }
 
 export async function resumeTicket(id) {
@@ -217,7 +254,7 @@ export async function resumeTicket(id) {
   ticket.status = STATUSES.WORKING;
   ticket.started_at = new Date().toISOString();
   ticket.paused_at = null;
-  const saved = await saveTicket(ticket, {
+  return saveTicket(ticket, {
     action: 'ticket_resumed',
     ticket_id: ticket.id,
     ticket_title: ticket.title,
@@ -227,7 +264,6 @@ export async function resumeTicket(id) {
     duration_minutes: ticket.total_working_minutes,
     details: `Resumed "${ticket.title}".`
   });
-  return saved;
 }
 
 export async function completeTicket(id, completion = {}) {
@@ -237,12 +273,7 @@ export async function completeTicket(id, completion = {}) {
   if (ticket.status === STATUSES.WORKING && ticket.started_at) {
     ticket.sessions = [
       ...ticket.sessions,
-      {
-        id: uid('session-'),
-        start: ticket.started_at,
-        end: now,
-        duration: minutesBetween(ticket.started_at, now)
-      }
+      { id: uid('session-'), start: ticket.started_at, end: now, duration: minutesBetween(ticket.started_at, now) }
     ];
   }
   ticket.status = STATUSES.COMPLETED;
@@ -258,7 +289,7 @@ export async function completeTicket(id, completion = {}) {
     review: normalizeText(completion.review ?? ticket.feedback?.review ?? ''),
     notes: normalizeText(completion.notes ?? ticket.feedback?.notes ?? '')
   };
-  const saved = await saveTicket(ticket, {
+  return saveTicket(ticket, {
     action: 'ticket_completed',
     ticket_id: ticket.id,
     ticket_title: ticket.title,
@@ -266,13 +297,8 @@ export async function completeTicket(id, completion = {}) {
     ticket_category: ticket.category,
     ticket_priority: ticket.priority,
     duration_minutes: getTicketMinutes(ticket),
-    details: `Completed "${ticket.title}" in ${savedWorkingLabel(ticket)}.`
+    details: `Completed "${ticket.title}" in ${getTicketMinutes(ticket)} minutes.`
   });
-  return saved;
-}
-
-function savedWorkingLabel(ticket) {
-  return `${getTicketMinutes(ticket)} minutes`;
 }
 
 export async function archiveTicket(id) {
@@ -282,19 +308,14 @@ export async function archiveTicket(id) {
   if (ticket.status === STATUSES.WORKING && ticket.started_at) {
     ticket.sessions = [
       ...ticket.sessions,
-      {
-        id: uid('session-'),
-        start: ticket.started_at,
-        end: now,
-        duration: minutesBetween(ticket.started_at, now)
-      }
+      { id: uid('session-'), start: ticket.started_at, end: now, duration: minutesBetween(ticket.started_at, now) }
     ];
   }
   ticket.status = STATUSES.ARCHIVED;
   ticket.archived_at = now;
   ticket.started_at = null;
   ticket.paused_at = null;
-  const saved = await saveTicket(ticket, {
+  return saveTicket(ticket, {
     action: 'ticket_archived',
     ticket_id: ticket.id,
     ticket_title: ticket.title,
@@ -304,7 +325,6 @@ export async function archiveTicket(id) {
     duration_minutes: ticket.total_working_minutes,
     details: `Archived "${ticket.title}".`
   });
-  return saved;
 }
 
 export async function duplicateForTomorrow(id) {
@@ -321,6 +341,7 @@ export async function duplicateForTomorrow(id) {
     archived_at: null,
     paused_at: null,
     sessions: [],
+    subtasks: ticket.subtasks.map((st) => ({ ...st, id: uid('st-'), done: false, completed: false })),
     total_working_minutes: 0,
     completion_notes: '',
     feedback: emptyFeedback(),
@@ -345,9 +366,7 @@ export async function duplicateForTomorrow(id) {
 
 export async function archiveCompletedTickets(ids = []) {
   const saved = [];
-  for (const id of ids) {
-    saved.push(await archiveTicket(id));
-  }
+  for (const id of ids) saved.push(await archiveTicket(id));
   return saved;
 }
 
@@ -357,16 +376,12 @@ export async function clearAllTickets() {
 
 export async function replaceAllTickets(tickets = []) {
   await clear(STORES.tickets);
-  for (const ticket of tickets) {
-    await put(STORES.tickets, normalizeTicket(ticket));
-  }
+  for (const ticket of tickets) await put(STORES.tickets, normalizeTicket(ticket));
 }
 
 export async function replaceAllHistory(entries = []) {
   await clear(STORES.history);
-  for (const entry of entries) {
-    await add(STORES.history, entry);
-  }
+  for (const entry of entries) await add(STORES.history, entry);
 }
 
 export async function addHistoryEntry(entry) {
