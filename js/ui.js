@@ -28,7 +28,7 @@ export function routeLabel(route) {
 
 export function renderSidebar(activeRoute, user) {
   return `
-    <aside class="flex min-h-[calc(100vh-2rem)] flex-col gap-3 md:sticky md:top-4">
+    <aside class="flex h-[calc(100vh-2rem)] flex-col gap-3 md:sticky md:top-4 md:self-start overflow-hidden">
       <div class="glass-strong rounded-2xl p-4">
         <div class="flex items-center gap-3">
           <div class="brand-icon h-10 w-10 flex-shrink-0 grid place-items-center rounded-xl text-white" style="box-shadow:0 4px 12px rgba(15,118,110,0.22)">
@@ -41,17 +41,21 @@ export function renderSidebar(activeRoute, user) {
         </div>
       </div>
 
-      <nav class="glass-strong flex flex-1 flex-col gap-1 rounded-2xl p-2">
-        <div class="section-label px-3 pb-2 pt-2">Menu</div>
-        ${ROUTES.map((route) => `
-          <a href="#${route.key}" class="sidebar-link ${route.key === activeRoute ? 'active' : ''} flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-ink-600">
-            <span class="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg ${route.key === activeRoute ? 'nav-icon-active text-white' : 'bg-ink-100/80 text-ink-400'}">
-              <i data-lucide="${route.icon}" class="h-3.5 w-3.5"></i>
-            </span>
-            <span class="${route.key === activeRoute ? 'text-teal-700' : ''}">${escapeHtml(route.label)}</span>
-          </a>
-        `).join('')}
-        <div class="mt-auto px-1 pb-1 pt-3">
+      <nav class="glass-strong flex min-h-0 flex-1 flex-col gap-1 rounded-2xl p-2">
+        <div class="section-label px-3 pb-2 pt-2 shrink-0">Menu</div>
+        <div class="min-h-0 flex-1 overflow-y-auto scrollbar-thin px-1 pb-2">
+          <div class="flex flex-col gap-1">
+            ${ROUTES.map((route) => `
+              <a href="#${route.key}" class="sidebar-link ${route.key === activeRoute ? 'active' : ''} flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-ink-600">
+                <span class="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg ${route.key === activeRoute ? 'nav-icon-active text-white' : 'bg-ink-100/80 text-ink-400'}">
+                  <i data-lucide="${route.icon}" class="h-3.5 w-3.5"></i>
+                </span>
+                <span class="${route.key === activeRoute ? 'text-teal-700' : ''}">${escapeHtml(route.label)}</span>
+              </a>
+            `).join('')}
+          </div>
+        </div>
+        <div class="mt-auto px-1 pb-1 pt-3 shrink-0">
           <div class="rounded-xl border border-emerald-100 bg-emerald-50/70 px-3 py-2.5">
             <div class="mb-1 flex items-center gap-2">
               <span class="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
