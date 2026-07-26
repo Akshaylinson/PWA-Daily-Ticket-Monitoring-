@@ -289,6 +289,10 @@ export function buildAnalytics(tickets = [], settings = {}) {
   const normalized = tickets.map(normalizeTicket);
   const now = new Date();
   const today = todayISO(now);
+  const missedTickets = normalized.filter((ticket) =>
+    ticket.planned_date && ticket.planned_date < today &&
+    ticket.status !== STATUSES.COMPLETED && ticket.status !== STATUSES.ARCHIVED
+  );
 
   const workingTickets = normalized.filter((ticket) => ticket.status === STATUSES.WORKING);
   const pausedTickets = normalized.filter((ticket) => ticket.status === STATUSES.PAUSED);
@@ -382,7 +386,8 @@ export function buildAnalytics(tickets = [], settings = {}) {
       longestTicket,
       shortestTicket,
       mostWorkedCategory,
-      longestSession: buildLongestSession(normalized)
+      longestSession: buildLongestSession(normalized),
+      missedTickets: missedTickets.length
     },
     charts: {
       dailyCompletion,

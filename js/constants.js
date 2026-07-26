@@ -36,7 +36,8 @@ export const DEFAULT_SETTINGS = {
   defaultPriority: 'Medium',
   defaultCategory: 'General',
   workdayTargetMinutes: 480,
-  autoArchiveCompleted: false
+  autoArchiveCompleted: false,
+  autoRescheduleOverdue: false
 };
 
 export const PRIORITIES = ['Low', 'Medium', 'High', 'Critical'];

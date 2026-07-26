@@ -219,6 +219,17 @@ async function loadData() {
   state.history = await getHistoryEntries();
   state.journalEntries = await listJournalEntries();
   state.stickyNotes = await listStickyNotes();
+  if (state.settings.autoRescheduleOverdue) {
+    const today = todayISO();
+    const overdue = state.tickets.filter((ticket) =>
+      ticket.planned_date && ticket.planned_date < today &&
+      (ticket.status === STATUSES.PLANNED || ticket.status === STATUSES.PAUSED)
+    );
+    for (const ticket of overdue) {
+      await updateTicket(ticket.id, { planned_date: today });
+    }
+    if (overdue.length) state.tickets = await listTickets();
+  }
   state.analytics = buildAnalytics(state.tickets, state.settings);
 }
 
@@ -291,6 +302,20 @@ function workingTicket() {
   return state.tickets.find((ticket) => ticket.status === STATUSES.WORKING) || null;
 }
 
+function isOverdue(ticket) {
+  const today = todayISO();
+  return (
+    ticket.planned_date &&
+    ticket.planned_date < today &&
+    ticket.status !== STATUSES.COMPLETED &&
+    ticket.status !== STATUSES.ARCHIVED
+  );
+}
+
+function overdueBadge() {
+  return `<span class="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wide text-rose-600"><i data-lucide="alert-circle" class="h-3 w-3"></i>Overdue</span>`;
+}
+
 function todayTickets() {
   const today = todayISO();
   const current = workingTicket();
@@ -299,6 +324,7 @@ function todayTickets() {
     working: state.tickets.filter((ticket) => ticket.status === STATUSES.WORKING),
     paused: state.tickets.filter((ticket) => ticket.status === STATUSES.PAUSED),
     completed: state.tickets.filter((ticket) => ticket.completed_at && todayISO(ticket.completed_at) === today),
+    overdue: state.tickets.filter(isOverdue),
     current
   };
 }
@@ -491,7 +517,10 @@ function ticketRow(ticket) {
   return `
     <tr class="border-t border-ink-200/80 align-top">
       <td class="px-4 py-4">
-        <button data-action="view-ticket" data-id="${ticket.id}" class="text-left font-semibold text-ink-900 hover:text-teal-700">${escapeHtml(ticket.title)}</button>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button data-action="view-ticket" data-id="${ticket.id}" class="text-left font-semibold text-ink-900 hover:text-teal-700">${escapeHtml(ticket.title)}</button>
+          ${isOverdue(ticket) ? overdueBadge() : ''}
+        </div>
         <div class="mt-1 text-xs text-ink-500">${escapeHtml(ticket.description || 'No description yet')}</div>
         ${progress ? `
           <div class="mt-2 flex items-center gap-2 text-xs text-ink-500">
@@ -884,6 +913,13 @@ function settingsPage() {
             <input name="autoArchiveCompleted" type="checkbox" class="h-4 w-4 rounded border-ink-300" ${state.settings.autoArchiveCompleted ? 'checked' : ''} />
             Auto-archive completed tickets
           </label>
+          <label class="flex items-center gap-3 rounded-2xl border border-rose-100 bg-rose-50/60 p-4 text-sm font-medium text-ink-700">
+            <input name="autoRescheduleOverdue" type="checkbox" class="h-4 w-4 rounded border-ink-300" ${state.settings.autoRescheduleOverdue ? 'checked' : ''} />
+            <div>
+              <div>Auto-reschedule overdue tickets to today</div>
+              <div class="mt-0.5 text-xs text-ink-400">On app load, any Planned/Paused ticket past its planned date moves to today silently.</div>
+            </div>
+          </label>
           <button class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Save Preferences</button>
         </form>
       </section>
@@ -1015,6 +1051,7 @@ function ticketKanbanCard(ticket) {
         ${statusPill(ticket.status)}
       </div>
       <p class="mt-3 text-sm text-ink-600">${escapeHtml(desc.short)}${desc.truncated ? ` <button data-action="view-ticket" data-id="${ticket.id}" class="text-xs font-semibold text-teal-600 hover:underline">Show more</button>` : ''}</p>
+      ${isOverdue(ticket) ? `<div class="mt-2">${overdueBadge()}</div>` : ''}
       ${progress ? `
         <div class="mt-4 rounded-2xl bg-ink-50/80 p-3">
           <div class="flex items-center justify-between text-xs font-medium text-ink-500">
@@ -1181,6 +1218,28 @@ function dashboardPage() {
   `;
 }
 
+function overdueTicketCard(ticket) {
+  return `
+    <article class="rounded-[1.6rem] border border-rose-200 bg-rose-50/60 p-4">
+      <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <button data-action="view-ticket" data-id="${ticket.id}" class="text-left font-semibold text-ink-900 hover:text-rose-700">${escapeHtml(ticket.title)}</button>
+            ${overdueBadge()}
+          </div>
+          <div class="mt-1 text-xs text-ink-500">${escapeHtml(ticket.category || 'General')} &middot; Planned ${escapeHtml(ticket.planned_date)}</div>
+        </div>
+        ${statusPill(ticket.status)}
+      </div>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button data-action="reschedule-today" data-id="${ticket.id}" class="rounded-xl bg-rose-600 px-3 py-2 text-xs font-semibold text-white">Reschedule to Today</button>
+        <button data-action="start-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Start</button>
+        <button data-action="view-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Details</button>
+      </div>
+    </article>
+  `;
+}
+
 function todayPage() {
   const data = todayTickets();
   return `
@@ -1189,8 +1248,23 @@ function todayPage() {
         { label: 'Planned Today', value: data.planned.length, icon: 'calendar-days' },
         { label: 'Working', value: data.working.length, icon: 'play-circle' },
         { label: 'Paused', value: data.paused.length, icon: 'pause-circle' },
-        { label: 'Completed Today', value: data.completed.length, icon: 'badge-check' }
+        { label: 'Completed Today', value: data.completed.length, icon: 'badge-check' },
+        { label: 'Overdue', value: data.overdue.length, icon: 'alert-circle', helper: 'Missed from previous days' }
       ])}
+      ${data.overdue.length ? `
+        <section class="glass-strong rounded-[1.9rem] border border-rose-200 p-5 md:p-6">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 class="text-xl font-semibold text-rose-700">Overdue Tickets</h2>
+              <p class="mt-1 text-sm text-rose-600/80">${data.overdue.length} ticket${data.overdue.length === 1 ? '' : 's'} missed from previous days.</p>
+            </div>
+            <button data-action="reschedule-all-overdue" class="rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50">Reschedule All to Today</button>
+          </div>
+          <div class="mt-4 space-y-3">
+            ${data.overdue.map(overdueTicketCard).join('')}
+          </div>
+        </section>
+      ` : ''}
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
         <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div class="min-w-0">
@@ -1306,7 +1380,8 @@ function analyticsPage() {
         { label: 'Total Tickets', value: a.kpis.totalTickets, icon: 'ticket' },
         { label: 'Completion %', value: `${a.kpis.completionPercentage}%`, icon: 'percent' },
         { label: 'Hours Today', value: `${a.kpis.hoursToday}h`, icon: 'clock-4' },
-        { label: 'Avg Completion', value: `${a.kpis.averageCompletionHours}h`, icon: 'timer-reset' }
+        { label: 'Avg Completion', value: `${a.kpis.averageCompletionHours}h`, icon: 'timer-reset' },
+        { label: 'Missed Tickets', value: a.kpis.missedTickets, icon: 'alert-circle', helper: 'Planned but not completed on time' }
       ])}
 
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
@@ -1749,7 +1824,8 @@ async function handleSettingsSave(event) {
     defaultCategory: String(data.get('defaultCategory') || state.settings.defaultCategory),
     workdayTargetMinutes: Number(data.get('workdayTargetMinutes') || state.settings.workdayTargetMinutes),
     weekStartsOn: Number(data.get('weekStartsOn') || state.settings.weekStartsOn),
-    autoArchiveCompleted: data.get('autoArchiveCompleted') === 'on'
+    autoArchiveCompleted: data.get('autoArchiveCompleted') === 'on',
+    autoRescheduleOverdue: data.get('autoRescheduleOverdue') === 'on'
   };
   await upsertSettings(nextSettings);
   state.settings = nextSettings;
@@ -2007,6 +2083,19 @@ function handleClick(event) {
   }
   if (['new-ticket', 'edit-ticket', 'view-ticket', 'start-ticket', 'pause-ticket', 'resume-ticket', 'complete-ticket', 'archive-ticket', 'duplicate-ticket', 'delete-ticket'].includes(action)) {
     processAction(action, id).catch((error) => toast(error.message || 'Action failed.', 'danger'));
+  }
+  if (action === 'reschedule-today') {
+    updateTicket(Number(id), { planned_date: todayISO() })
+      .then(() => reloadAndRender({ toastMessage: 'Rescheduled to today.', toastType: 'success' }))
+      .catch((error) => toast(error.message || 'Failed to reschedule.', 'danger'));
+    return;
+  }
+  if (action === 'reschedule-all-overdue') {
+    const overdue = state.tickets.filter(isOverdue);
+    Promise.all(overdue.map((ticket) => updateTicket(ticket.id, { planned_date: todayISO() })))
+      .then(() => reloadAndRender({ toastMessage: `${overdue.length} ticket${overdue.length === 1 ? '' : 's'} rescheduled to today.`, toastType: 'success' }))
+      .catch((error) => toast(error.message || 'Failed to reschedule.', 'danger'));
+    return;
   }
 }
 
