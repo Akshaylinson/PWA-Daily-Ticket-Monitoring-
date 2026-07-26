@@ -1,12 +1,13 @@
 export const APP_NAME = 'Employee Work Tracker';
 export const APP_VERSION = '1.0.0';
 export const DB_NAME = 'EmployeeTracker';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 export const STORES = {
   tickets: 'tickets',
   settings: 'settings',
   history: 'history',
+  journal: 'journal',
   profile: 'profile'
 };
 
@@ -23,6 +24,7 @@ export const ROUTES = [
   { key: 'today', label: "Today's Work", icon: 'calendar-clock' },
   { key: 'tickets', label: 'Tickets', icon: 'ticket' },
   { key: 'history', label: 'History', icon: 'history' },
+  { key: 'journal', label: 'Notes / Journal', icon: 'notebook-text' },
   { key: 'analytics', label: 'Analytics', icon: 'chart-column' },
   { key: 'export', label: 'Export', icon: 'package' },
   { key: 'settings', label: 'Settings', icon: 'settings' }

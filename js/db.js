@@ -44,6 +44,11 @@ export async function openDB() {
           history.createIndex('action', 'action', { unique: false });
         }
 
+        if (!db.objectStoreNames.contains(STORES.journal)) {
+          const journal = db.createObjectStore(STORES.journal, { keyPath: 'date' });
+          journal.createIndex('updated_timestamp', 'updated_timestamp', { unique: false });
+        }
+
         if (!db.objectStoreNames.contains(STORES.profile)) {
           db.createObjectStore(STORES.profile, { keyPath: 'id', autoIncrement: true });
         }

@@ -6,7 +6,11 @@ export function uid(prefix = '') {
 }
 
 export function todayISO(date = new Date()) {
-  return date.toISOString().slice(0, 10);
+  const normalized = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(normalized.getTime())) {
+    return '';
+  }
+  return normalized.toISOString().slice(0, 10);
 }
 
 export function addDays(date, days) {

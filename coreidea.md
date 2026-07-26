@@ -662,6 +662,5 @@ The generated code should be production-ready, well-commented where appropriate,
 
 
 
-i need u to enhance the ui and theme for this deashboards in the project/// keep everything as standard and professinal designs
 
 

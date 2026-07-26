@@ -20,6 +20,13 @@ import {
   updateTicket,
   addHistoryEntry
 } from './ticketManager.js';
+import {
+  deleteJournalEntry,
+  getJournalEntry,
+  listJournalEntries,
+  replaceAllJournalEntries,
+  saveJournalEntry
+} from './journalManager.js';
 import { buildAnalytics, buildStatisticsExport, formatExtremeTicket } from './analytics.js';
 import { destroyAllCharts, renderCharts } from './chartManager.js';
 import { exportPackage } from './exportManager.js';
@@ -66,8 +73,10 @@ const state = {
   settings: { ...DEFAULT_SETTINGS },
   tickets: [],
   history: [],
+  journalEntries: [],
   analytics: buildAnalytics([], DEFAULT_SETTINGS),
   route: 'dashboard',
+  journalDate: todayISO(),
   filters: {
     search: '',
     status: 'All',
@@ -196,6 +205,7 @@ async function loadData() {
   }
   state.tickets = await listTickets();
   state.history = await getHistoryEntries();
+  state.journalEntries = await listJournalEntries();
   state.analytics = buildAnalytics(state.tickets, state.settings);
 }
 
@@ -278,6 +288,88 @@ function todayTickets() {
     completed: state.tickets.filter((ticket) => ticket.completed_at && todayISO(ticket.completed_at) === today),
     current
   };
+}
+
+function journalEntryForDate(date) {
+  return state.journalEntries.find((entry) => entry.date === date) || null;
+}
+
+function journalPreview(content = '') {
+  const lines = String(content || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (!lines.length) return 'No content yet';
+  const firstLine = lines[0];
+  return firstLine.length > 120 ? `${firstLine.slice(0, 117)}...` : firstLine;
+}
+
+function journalPage() {
+  const selectedDate = state.journalDate || todayISO();
+  const entry = journalEntryForDate(selectedDate);
+  const recentEntries = state.journalEntries.slice(0, 8);
+  return `
+    <div class="space-y-5">
+      ${renderStatCards([
+        { label: 'Saved Days', value: state.journalEntries.length, icon: 'notebook-text', helper: 'Daily notes stored locally' },
+        { label: 'Selected Date', value: formatDate(selectedDate), icon: 'calendar-days', helper: entry ? 'Entry found for this day' : 'No entry saved yet' },
+        { label: 'Latest Entry', value: state.journalEntries[0] ? formatDate(state.journalEntries[0].date) : 'None', icon: 'clock-4', helper: 'Most recent journal update' }
+      ])}
+
+      <section class="grid gap-5 xl:grid-cols-[1.1fr_0.9fr]">
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div class="min-w-0">
+              <h2 class="text-xl font-semibold text-ink-900">Notes / Daily Journal</h2>
+              <p class="mt-1 text-sm text-ink-500">Capture blockers, decisions, reminders, or anything that should live outside a ticket.</p>
+            </div>
+            <button type="button" data-action="journal-today" class="control px-3 py-2 text-xs font-semibold">Today</button>
+          </div>
+          <form id="journal-form" class="mt-5 space-y-4">
+            <div class="grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
+              <div>
+                <label class="mb-2 block text-sm font-semibold text-ink-700">Journal Date</label>
+                <input id="journal-date" data-field="journalDate" type="date" class="control w-full px-4 py-3" value="${escapeHtml(selectedDate)}" />
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" data-action="save-journal" class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Save Note</button>
+                ${entry ? `<button type="button" data-action="delete-journal" class="control px-4 py-3 text-sm font-semibold text-rose-700">Delete</button>` : ''}
+              </div>
+            </div>
+            <div>
+              <label class="mb-2 block text-sm font-semibold text-ink-700">Journal Entry</label>
+              <textarea name="content" class="control min-h-80 w-full px-4 py-3" placeholder="Type blockers, decisions, reminders, or quick notes for the day...">${escapeHtml(entry?.content || '')}</textarea>
+            </div>
+            <p class="text-sm text-ink-500">This note is searchable by date and stays on this device only.</p>
+          </form>
+        </div>
+
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <div>
+            <h2 class="text-xl font-semibold text-ink-900">Search by Date</h2>
+            <p class="mt-1 text-sm text-ink-500">Jump to an existing note or inspect the recent daily journal trail.</p>
+          </div>
+          <div class="mt-5 space-y-4">
+            <div>
+              <label class="mb-2 block text-sm font-semibold text-ink-700">Find Date</label>
+              <input data-field="journalDate" type="date" class="control w-full px-4 py-3" value="${escapeHtml(selectedDate)}" />
+            </div>
+            <div>
+              <h3 class="text-sm font-semibold uppercase tracking-[0.2em] text-ink-500">Recent Entries</h3>
+              <div class="mt-3 space-y-3">
+                ${recentEntries.length ? recentEntries.map((entryItem) => `
+                  <button type="button" data-action="select-journal-date" data-date="${escapeHtml(entryItem.date)}" class="w-full rounded-2xl border border-ink-200 bg-white/80 p-4 text-left transition hover:border-teal-200 hover:bg-teal-50/50">
+                    <div class="flex items-center justify-between gap-3">
+                      <div class="font-semibold text-ink-900">${formatDate(entryItem.date)}</div>
+                      <span class="text-xs font-semibold uppercase tracking-[0.16em] text-teal-700">Open</span>
+                    </div>
+                    <p class="mt-1 text-sm text-ink-500">${escapeHtml(journalPreview(entryItem.content))}</p>
+                  </button>
+                `).join('') : renderEmptyState('No journal entries yet', 'Pick a date and write your first daily note.')}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  `;
 }
 
 function ticketRow(ticket) {
@@ -1011,6 +1103,8 @@ function pageContent() {
       return { html: ticketsPage(), subtitle: 'Manage the full local ticket backlog.' };
     case 'history':
       return { html: historyPage(), subtitle: 'Search the recorded activity log.' };
+    case 'journal':
+      return { html: journalPage(), subtitle: 'Capture quick daily notes, blockers, and decisions by date.' };
     case 'analytics':
       return { html: analyticsPage(), subtitle: 'View daily, weekly, and monthly productivity trends.' };
     case 'export':
@@ -1217,6 +1311,37 @@ async function handleTicketSave(event) {
   await reloadAndRender();
 }
 
+async function handleJournalSave(event) {
+  event.preventDefault();
+  const form = event.target;
+  const data = new FormData(form);
+  const date = state.journalDate || String(data.get('date') || todayISO());
+  const content = String(data.get('content') || '').replace(/\r\n/g, '\n').trim();
+  const existing = journalEntryForDate(date);
+
+  if (!content) {
+    if (existing) {
+      await deleteJournalEntry(date);
+      closeModal();
+      toast('Journal entry cleared.', 'success');
+      await reloadAndRender();
+      return;
+    }
+    toast('Write a note before saving.', 'warning');
+    return;
+  }
+
+  await saveJournalEntry({
+    date,
+    content,
+    created_timestamp: existing?.created_timestamp
+  });
+  state.journalDate = date;
+  closeModal();
+  toast('Journal entry saved.', 'success');
+  await reloadAndRender();
+}
+
 async function handleCompletionSave(event) {
   event.preventDefault();
   const form = event.target;
@@ -1278,6 +1403,7 @@ async function importWorkspace(file) {
   const data = await importPackage(file);
   await clear(STORES.tickets);
   await clear(STORES.history);
+  await clear(STORES.journal);
   await clear(STORES.settings);
   await clear(STORES.profile);
 
@@ -1296,6 +1422,9 @@ async function importWorkspace(file) {
   }
   if (Array.isArray(data.history)) {
     await replaceAllHistory(data.history);
+  }
+  if (Array.isArray(data.journal)) {
+    await replaceAllJournalEntries(data.journal);
   }
 
   sessionStorage.removeItem('employee-work-tracker-auth');
@@ -1383,6 +1512,8 @@ async function processAction(action, id) {
 function updateFilterField(field, value) {
   if (['search', 'status', 'priority', 'category', 'sort'].includes(field)) {
     state.filters[field] = value;
+  } else if (field === 'journalDate') {
+    state.journalDate = value || todayISO();
   } else if (field === 'historySearch' || field === 'historyStatus' || field === 'historyPriority' || field === 'historyCategory' || field === 'historySort') {
     const key = field.replace(/^history/, '').replace(/^([A-Z])/, (_, ch) => ch.toLowerCase());
     state.historyFilters[key] = value;
@@ -1402,6 +1533,35 @@ function handleClick(event) {
     }
     return;
   }
+  const journalActionNode = event.target.closest('[data-action]');
+  if (journalActionNode) {
+    const { action, date } = journalActionNode.dataset;
+    if (action === 'save-journal') {
+      document.getElementById('journal-form')?.requestSubmit();
+      return;
+    }
+    if (action === 'journal-today') {
+      state.journalDate = todayISO();
+      renderApp();
+      return;
+    }
+    if (action === 'select-journal-date') {
+      state.journalDate = date || todayISO();
+      renderApp();
+      return;
+    }
+    if (action === 'delete-journal') {
+      const selectedDate = state.journalDate || todayISO();
+      if (!confirm(`Delete the journal entry for ${selectedDate}?`)) return;
+      deleteJournalEntry(selectedDate)
+        .then(async () => {
+          toast('Journal entry deleted.', 'success');
+          await reloadAndRender();
+        })
+        .catch((error) => toast(error.message || 'Unable to delete journal entry.', 'danger'));
+      return;
+    }
+  }
   const actionNode = event.target.closest('[data-action]');
   if (!actionNode) return;
   const { action, id } = actionNode.dataset;
@@ -1420,6 +1580,10 @@ function handleClick(event) {
     document.getElementById('ticket-form')?.requestSubmit();
     return;
   }
+  if (action === 'save-journal') {
+    document.getElementById('journal-form')?.requestSubmit();
+    return;
+  }
   if (action === 'save-completion') {
     document.getElementById('complete-form')?.requestSubmit();
     return;
@@ -1430,6 +1594,7 @@ function handleClick(event) {
         employee: state.profile || {},
         tickets: state.tickets,
         history: state.history,
+        journal: state.journalEntries,
         statistics: buildStatisticsExport(state.tickets, state.settings),
         settings: state.settings
       };
@@ -1453,7 +1618,7 @@ function handleInput(event) {
   const field = fieldNode.dataset.field;
   const value = fieldNode.value;
   updateFilterField(field, value);
-  if (state.route === 'tickets' || state.route === 'history') {
+  if (state.route === 'tickets' || state.route === 'history' || state.route === 'journal') {
     renderApp();
   }
 }
@@ -1484,6 +1649,8 @@ function handleSubmit(event) {
     handleAuthSubmit(event).catch((error) => renderAuth(error.message || 'Login failed.'));
   } else if (event.target.id === 'ticket-form') {
     handleTicketSave(event).catch((error) => toast(error.message || 'Unable to save ticket.', 'danger'));
+  } else if (event.target.id === 'journal-form') {
+    handleJournalSave(event).catch((error) => toast(error.message || 'Unable to save journal entry.', 'danger'));
   } else if (event.target.id === 'complete-form') {
     handleCompletionSave(event).catch((error) => toast(error.message || 'Unable to complete ticket.', 'danger'));
   } else if (event.target.id === 'profile-form') {
