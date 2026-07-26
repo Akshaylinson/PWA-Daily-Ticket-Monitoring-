@@ -576,9 +576,12 @@ function exportPage() {
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
         <h2 class="text-xl font-semibold text-ink-900">Import Package</h2>
         <p class="mt-2 text-sm text-ink-500">Restore a previously exported ZIP archive to replace the local workspace.</p>
-        <label class="mt-5 flex cursor-pointer flex-col items-center justify-center rounded-[1.6rem] border-2 border-dashed border-teal-200 bg-teal-50/60 px-6 py-10 text-center">
-          <i data-lucide="upload" class="h-10 w-10 text-teal-700"></i>
-          <span class="mt-4 font-semibold text-ink-900">Choose ZIP file</span>
+        <label class="import-drop-zone mt-5 flex cursor-pointer flex-col items-center justify-center rounded-[1.6rem] border-2 border-dashed border-teal-200 bg-teal-50/60 px-6 py-10 text-center">
+          <span class="import-drop-icon flex h-14 w-14 items-center justify-center rounded-2xl bg-white/80 text-teal-700 shadow-sm">
+            <i data-lucide="upload" class="h-8 w-8"></i>
+          </span>
+          <span class="mt-4 text-[0.72rem] font-bold uppercase tracking-[0.24em] text-teal-700">Import ZIP</span>
+          <span class="mt-2 text-base font-semibold text-ink-900">Choose ZIP file</span>
           <span class="mt-1 text-sm text-ink-500">employee-package.zip</span>
           <input id="import-file" type="file" accept=".zip,application/zip" class="hidden" />
         </label>
