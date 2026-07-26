@@ -565,10 +565,12 @@ function exportPage() {
         </div>
         <div class="mt-6 grid gap-3 md:grid-cols-3">
           ${renderKeyValueList([
-            { label: 'Tickets', value: state.tickets.length },
-            { label: 'History Entries', value: state.history.length },
-            { label: 'Completion %', value: `${state.analytics.kpis.completionPercentage}%` }
-          ])}
+            { label: 'Tickets', value: state.tickets.length, className: 'export-summary-card', valueClassName: 'export-summary-value' },
+            { label: 'History Entries', value: state.history.length, className: 'export-summary-card', valueClassName: 'export-summary-value' },
+            { label: 'Completion %', value: `${state.analytics.kpis.completionPercentage}%`, className: 'export-summary-card', valueClassName: 'export-summary-value' }
+          ], {
+            gridClass: 'grid gap-3 sm:grid-cols-2 md:grid-cols-3'
+          })}
         </div>
       </section>
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">

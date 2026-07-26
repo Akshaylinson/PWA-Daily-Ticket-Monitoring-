@@ -404,6 +404,22 @@ body {
   line-height: 1.35;
 }
 
+.export-summary-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  min-height: 8.25rem;
+  padding: 1rem;
+}
+
+.export-summary-card .section-label {
+  margin-bottom: 0.125rem;
+}
+
+.export-summary-card .export-summary-value {
+  line-height: 1.4;
+}
+
 .btn-primary {
   background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%);
   box-shadow: 0 2px 10px rgba(15, 118, 110, 0.18);
