@@ -26,6 +26,7 @@ import {
   escapeHtml,
   formatDate,
   formatDateTime,
+  formatDurationClock,
   formatMinutes,
   formatHours,
   hashPassword,
@@ -343,7 +344,7 @@ function sessionList(ticket) {
 
 function ticketDetails(ticket) {
   const live = ticket.status === STATUSES.WORKING && ticket.started_at
-    ? `<div class="rounded-2xl border border-teal-200 bg-teal-50 p-4 text-teal-900"><div class="text-xs uppercase tracking-[0.18em]">Live timer</div><div class="mt-1 text-2xl font-semibold" data-live-timer-start="${ticket.started_at}">00m</div></div>`
+    ? `<div class="rounded-2xl border border-teal-200 bg-teal-50 p-4 text-teal-900"><div class="text-xs uppercase tracking-[0.18em]">Live timer</div><div class="live-timer-clock mt-1 font-mono text-2xl font-semibold tabular-nums" data-live-timer-start="${ticket.started_at}">00:00:00</div></div>`
     : '';
   const feedback = ticket.feedback || {};
   return `
@@ -627,20 +628,20 @@ function historyTable(list) {
   `);
 }
 
-function ticketMiniList(list, emptyTitle, emptyBody) {
+function ticketMiniList(list, emptyTitle, emptyBody, gridClass = 'ticket-mini-grid') {
   if (!list.length) return renderEmptyState(emptyTitle, emptyBody);
-  return `<div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">${list.map((ticket) => `
-    <article class="rounded-[1.6rem] border border-ink-200 bg-white/80 p-4 shadow-sm">
-      <div class="flex items-start justify-between gap-3">
-        <button data-action="view-ticket" data-id="${ticket.id}" class="text-left font-semibold text-ink-900 hover:text-teal-700">${escapeHtml(ticket.title)}</button>
+  return `<div class="${gridClass}">${list.map((ticket) => `
+    <article class="ticket-mini-card rounded-[1.6rem] border border-ink-200 bg-white/80 p-4 shadow-sm">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <button data-action="view-ticket" data-id="${ticket.id}" class="ticket-mini-title text-left font-semibold text-ink-900 hover:text-teal-700">${escapeHtml(ticket.title)}</button>
         ${statusPill(ticket.status)}
       </div>
-      <div class="mt-2 text-sm text-ink-500">${escapeHtml(ticket.description || 'No description')}</div>
-      <div class="mt-4 flex items-center justify-between gap-3">
+      <div class="ticket-mini-description text-sm text-ink-500">${escapeHtml(ticket.description || 'No description')}</div>
+      <div class="mt-4 flex items-end justify-between gap-3">
         <div class="text-sm text-ink-600">${escapeHtml(ticket.category || 'General')}</div>
         <div class="font-semibold text-ink-900">${formatMinutes(ticket.total_working_minutes || 0)}</div>
       </div>
-      <div class="mt-4 flex flex-wrap gap-2">
+      <div class="mt-auto flex flex-wrap gap-2 pt-1">
         <button data-action="view-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Details</button>
         ${ticket.status === STATUSES.PLANNED ? `<button data-action="start-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Start</button>` : ''}
       </div>
@@ -690,8 +691,8 @@ function dashboardPage() {
           <div class="mt-5">
             ${workingTicket() ? `
               <article class="rounded-[1.6rem] border border-teal-200 bg-teal-50/60 p-5">
-                <div class="flex items-start justify-between gap-4">
-                  <div>
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div class="min-w-0">
                     <button data-action="view-ticket" data-id="${workingTicket().id}" class="text-left text-lg font-semibold text-teal-950 hover:text-teal-700">${escapeHtml(workingTicket().title)}</button>
                     <div class="mt-1 text-sm text-teal-900/80">${escapeHtml(workingTicket().description || 'No description')}</div>
                   </div>
@@ -701,7 +702,7 @@ function dashboardPage() {
                   ${renderLabelValue('Started', formatDateTime(workingTicket().started_at))}
                   <div class="rounded-2xl border border-teal-200 bg-white/80 p-4">
                     <div class="text-xs uppercase tracking-[0.18em] text-teal-700">Elapsed</div>
-                    <div class="mt-2 text-2xl font-semibold text-teal-950" data-live-timer-start="${workingTicket().started_at}">00m</div>
+                    <div class="live-timer-clock mt-2 font-mono text-2xl font-semibold text-teal-950 tabular-nums" data-live-timer-start="${workingTicket().started_at}">00:00:00</div>
                   </div>
                 </div>
                 <div class="mt-5 flex flex-wrap gap-2">
@@ -747,32 +748,32 @@ function todayPage() {
         { label: 'Completed Today', value: data.completed.length, icon: 'badge-check' }
       ])}
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
-        <div class="flex items-center justify-between gap-4">
-          <div>
+        <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div class="min-w-0">
             <h2 class="text-xl font-semibold text-ink-900">Today's Work</h2>
             <p class="mt-1 text-sm text-ink-500">What is planned, active, paused, or completed for <strong>${formatDate(todayISO())}</strong>.</p>
           </div>
-          ${renderPrimaryButton('Create Ticket', 'new-ticket')}
+          <div class="flex-shrink-0">${renderPrimaryButton('Create Ticket', 'new-ticket')}</div>
         </div>
         <div class="mt-5 grid gap-4 xl:grid-cols-2">
-          <div>
+          <div class="min-w-0">
             <h3 class="mb-3 text-sm font-semibold uppercase tracking-[0.2em] text-ink-500">Current Working Ticket</h3>
-            ${data.current ? ticketMiniList([data.current], 'No active ticket', 'Start a task to see it here.') : renderEmptyState('No active ticket', 'Start a planned task to begin your working session.')}
+            ${data.current ? ticketMiniList([data.current], 'No active ticket', 'Start a task to see it here.', 'ticket-mini-grid') : renderEmptyState('No active ticket', 'Start a planned task to begin your working session.')}
           </div>
-          <div>
+          <div class="min-w-0">
             <h3 class="mb-3 text-sm font-semibold uppercase tracking-[0.2em] text-ink-500">Paused Tickets</h3>
-            ${ticketMiniList(data.paused, 'No paused tickets', 'Paused tasks will appear here.')}
+            ${ticketMiniList(data.paused, 'No paused tickets', 'Paused tasks will appear here.', 'ticket-mini-grid')}
           </div>
         </div>
       </section>
-      <section class="grid gap-5 xl:grid-cols-2">
+      <section class="space-y-5">
         <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
           <h2 class="text-xl font-semibold text-ink-900">Planned for Today</h2>
-          <div class="mt-4">${ticketMiniList(data.planned, 'Nothing planned for today', 'Create or duplicate tickets for today.').replace('grid gap-3 md:grid-cols-2 xl:grid-cols-3', 'grid gap-3 md:grid-cols-2')}</div>
+          <div class="mt-4">${ticketMiniList(data.planned, 'Nothing planned for today', 'Create or duplicate tickets for today.', 'grid gap-3 md:grid-cols-2')}</div>
         </div>
         <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
           <h2 class="text-xl font-semibold text-ink-900">Completed Today</h2>
-          <div class="mt-4">${ticketMiniList(data.completed, 'Nothing completed yet', 'Finish a task to see it here.').replace('grid gap-3 md:grid-cols-2 xl:grid-cols-3', 'grid gap-3 md:grid-cols-2')}</div>
+          <div class="mt-4">${ticketMiniList(data.completed, 'Nothing completed yet', 'Finish a task to see it here.', 'grid gap-3 md:grid-cols-2')}</div>
         </div>
       </section>
     </div>
@@ -955,8 +956,8 @@ function refreshLiveTimers() {
   document.querySelectorAll('[data-live-timer-start]').forEach((node) => {
     const started = node.getAttribute('data-live-timer-start');
     if (!started) return;
-    const minutes = Math.max(0, Math.round((Date.now() - new Date(started).getTime()) / 60000));
-    node.textContent = formatMinutes(minutes);
+    const seconds = Math.max(0, Math.floor((Date.now() - new Date(started).getTime()) / 1000));
+    node.textContent = formatDurationClock(seconds);
   });
 }
 
@@ -1334,7 +1335,7 @@ function bindGlobalEvents() {
   });
   setInterval(() => {
     if (state.authenticated) refreshLiveTimers();
-  }, 15000);
+  }, 1000);
 }
 
 async function init() {

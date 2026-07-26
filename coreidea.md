@@ -658,3 +658,10 @@ No frameworks such as React, Vue, Angular, or Bootstrap.
 Modular ES module architecture with clear separation of data, business logic, analytics, UI, import/export, and storage.
 
 The generated code should be production-ready, well-commented where appropriate, and structured for future extension without requiring architectural changes.
+
+
+
+
+i need u to enhance the ui and theme for this deashboards in the project/// keep everything as standard and professinal designs
+
+

@@ -50,6 +50,14 @@ export function formatMinutes(minutes = 0) {
   return `${hrs}h ${String(mins).padStart(2, '0')}m`;
 }
 
+export function formatDurationClock(totalSeconds = 0) {
+  const total = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return [hours, minutes, seconds].map((value) => String(value).padStart(2, '0')).join(':');
+}
+
 export function formatHours(minutes = 0) {
   return `${(Math.max(0, minutes) / 60).toFixed(1)}h`;
 }

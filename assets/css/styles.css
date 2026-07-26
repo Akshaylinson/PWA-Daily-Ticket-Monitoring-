@@ -292,12 +292,44 @@ body {
 }
 
 .ticket-mini-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  height: 100%;
+  min-height: 100%;
   transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.ticket-mini-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
 }
 
 .ticket-mini-card:hover {
   transform: translateY(-1px);
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+.ticket-mini-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.35;
+}
+
+.ticket-mini-description {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 3.75rem;
+}
+
+.live-timer-clock {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
 }
 
 .header-accent {
@@ -338,4 +370,3 @@ body {
 .btn-primary:active {
   transform: scale(0.985);
 }
-
