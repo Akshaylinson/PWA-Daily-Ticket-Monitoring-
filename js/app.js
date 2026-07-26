@@ -27,6 +27,14 @@ import {
   replaceAllJournalEntries,
   saveJournalEntry
 } from './journalManager.js';
+import {
+  deleteStickyNote,
+  getStickyNote,
+  getStickyNoteColors,
+  listStickyNotes,
+  replaceAllStickyNotes,
+  saveStickyNote
+} from './stickyNotesManager.js';
 import { buildAnalytics, buildStatisticsExport, formatExtremeTicket } from './analytics.js';
 import { destroyAllCharts, renderCharts } from './chartManager.js';
 import { exportPackage } from './exportManager.js';
@@ -74,6 +82,7 @@ const state = {
   tickets: [],
   history: [],
   journalEntries: [],
+  stickyNotes: [],
   analytics: buildAnalytics([], DEFAULT_SETTINGS),
   route: 'dashboard',
   journalDate: todayISO(),
@@ -206,6 +215,7 @@ async function loadData() {
   state.tickets = await listTickets();
   state.history = await getHistoryEntries();
   state.journalEntries = await listJournalEntries();
+  state.stickyNotes = await listStickyNotes();
   state.analytics = buildAnalytics(state.tickets, state.settings);
 }
 
@@ -299,6 +309,98 @@ function journalPreview(content = '') {
   if (!lines.length) return 'No content yet';
   const firstLine = lines[0];
   return firstLine.length > 120 ? `${firstLine.slice(0, 117)}...` : firstLine;
+}
+
+function stickyNotePreview(content = '') {
+  const lines = String(content || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (!lines.length) return 'Start typing a quick reminder, blocker, or follow-up.';
+  const joined = lines.slice(0, 4).join(' ');
+  return joined.length > 160 ? `${joined.slice(0, 157)}...` : joined;
+}
+
+function stickyNoteColorInfo(color = 'mint') {
+  const palette = {
+    mint: { className: 'sticky-note-mint', label: 'Mint' },
+    cream: { className: 'sticky-note-cream', label: 'Cream' },
+    pink: { className: 'sticky-note-pink', label: 'Pink' },
+    blue: { className: 'sticky-note-blue', label: 'Blue' },
+    lavender: { className: 'sticky-note-lavender', label: 'Lavender' },
+    lemon: { className: 'sticky-note-lemon', label: 'Lemon' }
+  };
+  return palette[color] || palette.mint;
+}
+
+function stickyNoteBoard() {
+  const notes = state.stickyNotes || [];
+  if (!notes.length) {
+    return renderEmptyState('No sticky notes yet', 'Create quick reminders, blockers, or client follow-ups from the dashboard.');
+  }
+
+  return `
+    <div class="sticky-notes-board">
+      ${notes.map((note, index) => {
+        const colorInfo = stickyNoteColorInfo(note.color);
+        return `
+          <article class="sticky-note-card ${colorInfo.className} sticky-note-tilt-${index % 3}" data-note-id="${note.id}">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0 flex-1">
+                <div class="sticky-note-label">${escapeHtml(colorInfo.label)}</div>
+                <h3 class="mt-2 truncate text-lg font-semibold text-ink-900">${escapeHtml(note.title || 'Untitled note')}</h3>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-action="edit-sticky-note" data-id="${note.id}" class="sticky-note-icon-btn" aria-label="Edit sticky note">
+                  <i data-lucide="pencil" class="h-3.5 w-3.5"></i>
+                </button>
+                <button type="button" data-action="delete-sticky-note" data-id="${note.id}" class="sticky-note-icon-btn" aria-label="Delete sticky note">
+                  <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
+                </button>
+              </div>
+            </div>
+            <p class="sticky-note-body mt-4 text-sm text-ink-800">${escapeHtml(stickyNotePreview(note.content))}</p>
+            <div class="mt-5 flex items-end justify-between gap-3">
+              <div class="text-xs text-ink-500">${formatDate(note.created_date || note.created_timestamp || todayISO())}</div>
+              <button type="button" data-action="edit-sticky-note" data-id="${note.id}" class="control px-3 py-2 text-xs font-semibold">Edit</button>
+            </div>
+          </article>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function stickyNoteModal(note = null) {
+  const values = note || {};
+  const colors = getStickyNoteColors();
+  const title = note ? 'Edit Sticky Note' : 'Add Sticky Note';
+  const body = `
+    <form id="sticky-note-form" data-note-id="${values.id || ''}" class="space-y-4">
+      <div>
+        <label class="mb-2 block text-sm font-semibold text-ink-700">Title</label>
+        <input name="title" class="control w-full px-4 py-3" value="${escapeHtml(values.title || '')}" placeholder="Quick note title" />
+      </div>
+      <div>
+        <label class="mb-2 block text-sm font-semibold text-ink-700">Note</label>
+        <textarea name="content" class="control min-h-44 w-full px-4 py-3" placeholder="Type reminders, blockers, decisions, or follow-ups...">${escapeHtml(values.content || '')}</textarea>
+      </div>
+      <div>
+        <div class="mb-2 block text-sm font-semibold text-ink-700">Color</div>
+        <div class="grid gap-2 sm:grid-cols-3">
+          ${colors.map((color) => `
+            <label class="sticky-note-color-choice ${stickyNoteColorInfo(color).className} ${String(values.color || 'mint') === color ? 'is-selected' : ''}">
+              <input type="radio" name="color" value="${escapeHtml(color)}" class="sr-only" ${String(values.color || 'mint') === color ? 'checked' : ''} />
+              <span>${escapeHtml(stickyNoteColorInfo(color).label)}</span>
+            </label>
+          `).join('')}
+        </div>
+      </div>
+      <p class="text-sm text-ink-500">Sticky notes are stored locally and can be edited or removed directly from the dashboard.</p>
+    </form>
+  `;
+  const footer = `
+    <button data-action="close-modal" class="control px-4 py-3 text-sm font-semibold">Cancel</button>
+    <button data-action="save-sticky-note" class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">${note ? 'Save Changes' : 'Add Note'}</button>
+  `;
+  openModal(renderModal({ title, body, footer, width: 'max-w-2xl' }));
 }
 
 function journalPage() {
@@ -951,6 +1053,21 @@ function dashboardPage() {
           </div>
         </div>
       </section>
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 class="text-xl font-semibold text-ink-900">Sticky Notes</h2>
+            <p class="mt-1 text-sm text-ink-500">Quick reminders, blockers, and client follow-ups for the team.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <div class="rounded-full border border-teal-100 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-700">${state.stickyNotes.length} notes</div>
+            ${renderPrimaryButton('Add Note', 'new-sticky-note')}
+          </div>
+        </div>
+        <div class="mt-5">
+          ${stickyNoteBoard()}
+        </div>
+      </section>
       <section class="grid gap-5 xl:grid-cols-2">
         <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
           <h2 class="text-xl font-semibold text-ink-900">Daily Completion</h2>
@@ -1342,6 +1459,36 @@ async function handleJournalSave(event) {
   await reloadAndRender();
 }
 
+async function handleStickyNoteSave(event) {
+  event.preventDefault();
+  const form = event.target;
+  const data = new FormData(form);
+  const noteId = String(form.getAttribute('data-note-id') || '').trim();
+  const title = normalizeText(data.get('title'));
+  const content = String(data.get('content') || '').replace(/\r\n/g, '\n').trim();
+  const color = String(data.get('color') || 'mint');
+  const existing = noteId ? await getStickyNote(noteId) : null;
+
+  if (!title && !content) {
+    toast('Add a title or some note content before saving.', 'warning');
+    return;
+  }
+
+  await saveStickyNote({
+    id: existing?.id ?? (noteId || undefined),
+    title: title || content.slice(0, 32) || 'Untitled note',
+    content,
+    color,
+    created_timestamp: existing?.created_timestamp,
+    created_date: existing?.created_date,
+    sort_order: existing?.sort_order
+  });
+
+  closeModal();
+  toast(existing ? 'Sticky note updated.' : 'Sticky note added.', 'success');
+  await reloadAndRender();
+}
+
 async function handleCompletionSave(event) {
   event.preventDefault();
   const form = event.target;
@@ -1404,6 +1551,7 @@ async function importWorkspace(file) {
   await clear(STORES.tickets);
   await clear(STORES.history);
   await clear(STORES.journal);
+  await clear(STORES.stickyNotes);
   await clear(STORES.settings);
   await clear(STORES.profile);
 
@@ -1426,6 +1574,9 @@ async function importWorkspace(file) {
   if (Array.isArray(data.journal)) {
     await replaceAllJournalEntries(data.journal);
   }
+  if (Array.isArray(data.stickyNotes)) {
+    await replaceAllStickyNotes(data.stickyNotes);
+  }
 
   sessionStorage.removeItem('employee-work-tracker-auth');
   state.authenticated = false;
@@ -1436,6 +1587,10 @@ async function importWorkspace(file) {
 
 function openTicketEditor(ticket = null, mode = 'create') {
   ticketModal(ticket, mode);
+}
+
+function openStickyNoteEditor(note = null) {
+  stickyNoteModal(note);
 }
 
 async function openTicketDetails(id) {
@@ -1584,6 +1739,32 @@ function handleClick(event) {
     document.getElementById('journal-form')?.requestSubmit();
     return;
   }
+  if (action === 'new-sticky-note') {
+    openStickyNoteEditor();
+    return;
+  }
+  if (action === 'edit-sticky-note') {
+    getStickyNote(id)
+      .then((note) => {
+        if (note) openStickyNoteEditor(note);
+      })
+      .catch((error) => toast(error.message || 'Unable to open sticky note.', 'danger'));
+    return;
+  }
+  if (action === 'delete-sticky-note') {
+    if (!confirm('Delete this sticky note permanently?')) return;
+    deleteStickyNote(id)
+      .then(async () => {
+        toast('Sticky note deleted.', 'success');
+        await reloadAndRender();
+      })
+      .catch((error) => toast(error.message || 'Unable to delete sticky note.', 'danger'));
+    return;
+  }
+  if (action === 'save-sticky-note') {
+    document.getElementById('sticky-note-form')?.requestSubmit();
+    return;
+  }
   if (action === 'save-completion') {
     document.getElementById('complete-form')?.requestSubmit();
     return;
@@ -1595,6 +1776,7 @@ function handleClick(event) {
         tickets: state.tickets,
         history: state.history,
         journal: state.journalEntries,
+        stickyNotes: state.stickyNotes,
         statistics: buildStatisticsExport(state.tickets, state.settings),
         settings: state.settings
       };
@@ -1651,6 +1833,8 @@ function handleSubmit(event) {
     handleTicketSave(event).catch((error) => toast(error.message || 'Unable to save ticket.', 'danger'));
   } else if (event.target.id === 'journal-form') {
     handleJournalSave(event).catch((error) => toast(error.message || 'Unable to save journal entry.', 'danger'));
+  } else if (event.target.id === 'sticky-note-form') {
+    handleStickyNoteSave(event).catch((error) => toast(error.message || 'Unable to save sticky note.', 'danger'));
   } else if (event.target.id === 'complete-form') {
     handleCompletionSave(event).catch((error) => toast(error.message || 'Unable to complete ticket.', 'danger'));
   } else if (event.target.id === 'profile-form') {

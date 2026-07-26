@@ -49,6 +49,13 @@ export async function openDB() {
           journal.createIndex('updated_timestamp', 'updated_timestamp', { unique: false });
         }
 
+        if (!db.objectStoreNames.contains(STORES.stickyNotes)) {
+          const stickyNotes = db.createObjectStore(STORES.stickyNotes, { keyPath: 'id', autoIncrement: true });
+          stickyNotes.createIndex('updated_timestamp', 'updated_timestamp', { unique: false });
+          stickyNotes.createIndex('created_timestamp', 'created_timestamp', { unique: false });
+          stickyNotes.createIndex('sort_order', 'sort_order', { unique: false });
+        }
+
         if (!db.objectStoreNames.contains(STORES.profile)) {
           db.createObjectStore(STORES.profile, { keyPath: 'id', autoIncrement: true });
         }

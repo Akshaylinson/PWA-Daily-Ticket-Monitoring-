@@ -24,9 +24,10 @@ export async function importPackage(file) {
   const tickets = await readJson(zip, 'tickets.json', []);
   const history = await readJson(zip, 'history.json', []);
   const journal = await readJson(zip, 'journal.json', []);
+  const stickyNotes = await readJson(zip, 'sticky-notes.json', []);
   const statistics = await readJson(zip, 'statistics.json', {});
   const settings = await readJson(zip, 'settings.json', {});
   const metadata = await readJson(zip, 'metadata.json', {});
 
-  return { employee, tickets, history, journal, statistics, settings, metadata };
+  return { employee, tickets, history, journal, stickyNotes, statistics, settings, metadata };
 }

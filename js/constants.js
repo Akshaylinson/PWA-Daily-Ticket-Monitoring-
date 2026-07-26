@@ -1,13 +1,14 @@
 export const APP_NAME = 'Employee Work Tracker';
 export const APP_VERSION = '1.0.0';
 export const DB_NAME = 'EmployeeTracker';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 export const STORES = {
   tickets: 'tickets',
   settings: 'settings',
   history: 'history',
   journal: 'journal',
+  stickyNotes: 'stickyNotes',
   profile: 'profile'
 };
 
