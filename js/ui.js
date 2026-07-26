@@ -316,9 +316,10 @@ export function renderTable(rows) {
   `;
 }
 
-export function renderKeyValueList(items = []) {
+export function renderKeyValueList(items = [], options = {}) {
+  const gridClass = options.gridClass || 'grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3';
   return `
-    <dl class="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+    <dl class="${gridClass}">
       ${items.map((item) => `
         <div class="kv-card rounded-xl border border-ink-100 bg-ink-50/50 p-3.5 ${item.className || ''}">
           <dt class="section-label ${item.labelClassName || ''}">${escapeHtml(item.label)}</dt>

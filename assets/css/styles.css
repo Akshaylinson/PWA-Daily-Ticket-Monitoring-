@@ -359,11 +359,17 @@ body {
 .ticket-summary-card {
   display: flex;
   flex-direction: column;
-  min-height: 7.5rem;
+  justify-content: flex-start;
+  min-height: 8.25rem;
+  padding: 1rem;
 }
 
 .ticket-summary-card .section-label {
   margin-bottom: 0.125rem;
+}
+
+.ticket-summary-card .ticket-summary-value {
+  line-height: 1.4;
 }
 
 .ticket-summary-card .ticket-mini-title {

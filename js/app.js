@@ -349,16 +349,16 @@ function ticketDetails(ticket) {
   const feedback = ticket.feedback || {};
   return `
     <div class="space-y-5">
-      <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-12">
-        ${renderKeyValueList([
-          { label: 'Title', value: escapeHtml(ticket.title), className: 'ticket-summary-card md:col-span-2 xl:col-span-6', valueClassName: 'ticket-mini-title' },
-          { label: 'Category', value: escapeHtml(ticket.category || 'General'), className: 'ticket-summary-card xl:col-span-3' },
-          { label: 'Priority', value: escapeHtml(ticket.priority || 'Medium'), className: 'ticket-summary-card xl:col-span-3' },
-          { label: 'Status', value: ticket.status, className: 'ticket-summary-card xl:col-span-4' },
-          { label: 'Planned Date', value: formatDate(ticket.planned_date), className: 'ticket-summary-card xl:col-span-4' },
-          { label: 'Total Working', value: formatMinutes(ticket.total_working_minutes || 0), className: 'ticket-summary-card xl:col-span-4' }
-        ])}
-      </div>
+      ${renderKeyValueList([
+        { label: 'Title', value: escapeHtml(ticket.title), className: 'ticket-summary-card ticket-summary-wide', valueClassName: 'ticket-summary-value ticket-mini-title' },
+        { label: 'Category', value: escapeHtml(ticket.category || 'General'), className: 'ticket-summary-card', valueClassName: 'ticket-summary-value' },
+        { label: 'Priority', value: escapeHtml(ticket.priority || 'Medium'), className: 'ticket-summary-card', valueClassName: 'ticket-summary-value' },
+        { label: 'Status', value: ticket.status, className: 'ticket-summary-card', valueClassName: 'ticket-summary-value' },
+        { label: 'Planned Date', value: formatDate(ticket.planned_date), className: 'ticket-summary-card', valueClassName: 'ticket-summary-value' },
+        { label: 'Total Working', value: formatMinutes(ticket.total_working_minutes || 0), className: 'ticket-summary-card', valueClassName: 'ticket-summary-value' }
+      ], {
+        gridClass: 'grid gap-3 sm:grid-cols-2 md:grid-cols-3'
+      })}
       ${live}
       <div class="grid gap-4 lg:grid-cols-2">
         <div class="rounded-3xl border border-ink-200 bg-white/80 p-4">
