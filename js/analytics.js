@@ -153,6 +153,138 @@ function pickExtremeTicket(tickets, comparator) {
   return pool.reduce((best, ticket) => (best === null || comparator(ticket, best) ? ticket : best), null);
 }
 
+export function buildHeatmapData(tickets) {
+  const minuteMap = new Map();
+  tickets.forEach((ticket) => {
+    const normalized = normalizeTicket(ticket);
+    normalized.sessions.forEach((session) => {
+      if (!session.start) return;
+      const key = isoDate(new Date(session.start));
+      minuteMap.set(key, (minuteMap.get(key) || 0) + (session.duration || 0));
+    });
+  });
+  const end = new Date();
+  const start = new Date(end);
+  start.setFullYear(start.getFullYear() - 1);
+  const days = daysBetween(start, end);
+  return days.map((date) => {
+    const key = isoDate(date);
+    const minutes = minuteMap.get(key) || 0;
+    return { date: key, minutes, level: minutes === 0 ? 0 : minutes < 60 ? 1 : minutes < 180 ? 2 : minutes < 360 ? 3 : 4 };
+  });
+}
+
+export function buildGoalVsActual(tickets, settings, days = 30) {
+  const target = Number(settings.workdayTargetMinutes) || 480;
+  const minuteMap = groupSessionsByDate(tickets);
+  const range = latestWindow(days);
+  return {
+    labels: range.map(dateLabel),
+    actual: range.map((date) => Math.round((minuteMap.get(isoDate(date)) || 0) / 60 * 10) / 10),
+    target: range.map(() => Math.round(target / 60 * 10) / 10)
+  };
+}
+
+export function buildTicketAgingData(tickets) {
+  const now = Date.now();
+  const buckets = { '0-1d': 0, '1-3d': 0, '3-7d': 0, '7-14d': 0, '14d+': 0 };
+  tickets.forEach((ticket) => {
+    const normalized = normalizeTicket(ticket);
+    if (normalized.status !== STATUSES.PLANNED && normalized.status !== STATUSES.PAUSED) return;
+    const created = normalized.created_timestamp || 0;
+    const ageDays = (now - created) / 86400000;
+    if (ageDays < 1) buckets['0-1d']++;
+    else if (ageDays < 3) buckets['1-3d']++;
+    else if (ageDays < 7) buckets['3-7d']++;
+    else if (ageDays < 14) buckets['7-14d']++;
+    else buckets['14d+']++;
+  });
+  return { labels: Object.keys(buckets), values: Object.values(buckets) };
+}
+
+export function buildFocusScore(tickets, days = 30) {
+  const range = latestWindow(days);
+  const completedMap = completedCountByDate(tickets);
+  const plannedMap = plannedCountByDate(tickets);
+  return {
+    labels: range.map(dateLabel),
+    values: range.map((date) => {
+      const key = isoDate(date);
+      const dayTickets = tickets.filter((ticket) => {
+        const normalized = normalizeTicket(ticket);
+        return normalized.sessions.some((session) => session.start && isoDate(new Date(session.start)) === key);
+      });
+      if (!dayTickets.length) return 0;
+      const sessionsToday = dayTickets.flatMap((ticket) =>
+        normalizeTicket(ticket).sessions.filter((session) => session.start && isoDate(new Date(session.start)) === key)
+      );
+      const totalSessions = sessionsToday.length;
+      const avgLen = totalSessions ? sum(sessionsToday, (session) => session.duration || 0) / totalSessions : 0;
+      const completed = completedMap.get(key) || 0;
+      const planned = plannedMap.get(key) || 0;
+      const completionRate = planned ? completed / planned : 0;
+      const pauseCount = dayTickets.reduce((total, ticket) => {
+        const normalized = normalizeTicket(ticket);
+        return total + (normalized.sessions.filter((session) => session.start && isoDate(new Date(session.start)) === key).length - 1);
+      }, 0);
+      const pausePenalty = Math.max(0, 1 - pauseCount * 0.05);
+      const sessionScore = Math.min(1, totalSessions / 5);
+      const lengthScore = Math.min(1, avgLen / 90);
+      const score = Math.round((sessionScore * 25 + lengthScore * 25 + completionRate * 35 + pausePenalty * 15));
+      return Math.min(100, Math.max(0, score));
+    })
+  };
+}
+
+export function buildCategoryStackedBar(tickets, weeks = 8) {
+  const windows = weeklyWindows(weeks);
+  const allCategories = [...new Set(tickets.map((ticket) => normalizeTicket(ticket).category || 'General'))];
+  const datasets = allCategories.map((category) => ({
+    label: category,
+    data: windows.map(([start, end]) => {
+      const dates = new Set(daysBetween(start, end).map(isoDate));
+      return Math.round(
+        tickets
+          .filter((ticket) => (normalizeTicket(ticket).category || 'General') === category)
+          .reduce((total, ticket) => {
+            const normalized = normalizeTicket(ticket);
+            return total + normalized.sessions
+              .filter((session) => session.start && dates.has(isoDate(new Date(session.start))))
+              .reduce((sessionTotal, session) => sessionTotal + (session.duration || 0), 0);
+          }, 0) / 60 * 10
+      ) / 10;
+    })
+  }));
+  return {
+    labels: windows.map(([start]) => weekLabel(start)),
+    datasets
+  };
+}
+
+export function buildCompletionVelocity(tickets, days = 30) {
+  const range = latestWindow(days);
+  const completedMap = completedCountByDate(tickets);
+  const rawCounts = range.map((date) => completedMap.get(isoDate(date)) || 0);
+  const rolling = rawCounts.map((_, index) => {
+    const window = rawCounts.slice(Math.max(0, index - 6), index + 1);
+    return Math.round((window.reduce((a, b) => a + b, 0) / window.length) * 10) / 10;
+  });
+  return { labels: range.map(dateLabel), values: rolling };
+}
+
+export function buildLongestSession(tickets) {
+  let longest = null;
+  tickets.forEach((ticket) => {
+    const normalized = normalizeTicket(ticket);
+    normalized.sessions.forEach((session) => {
+      if (!longest || (session.duration || 0) > (longest.duration || 0)) {
+        longest = { ...session, ticketTitle: normalized.title };
+      }
+    });
+  });
+  return longest;
+}
+
 export function buildAnalytics(tickets = [], settings = {}) {
   const normalized = tickets.map(normalizeTicket);
   const now = new Date();
@@ -249,7 +381,8 @@ export function buildAnalytics(tickets = [], settings = {}) {
       completionPercentage,
       longestTicket,
       shortestTicket,
-      mostWorkedCategory
+      mostWorkedCategory,
+      longestSession: buildLongestSession(normalized)
     },
     charts: {
       dailyCompletion,

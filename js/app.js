@@ -36,7 +36,7 @@ import {
   replaceAllStickyNotes,
   saveStickyNote
 } from './stickyNotesManager.js';
-import { buildAnalytics, buildStatisticsExport, formatExtremeTicket } from './analytics.js';
+import { buildAnalytics, buildStatisticsExport, formatExtremeTicket, buildHeatmapData, buildGoalVsActual, buildTicketAgingData, buildFocusScore, buildCategoryStackedBar, buildCompletionVelocity, buildLongestSession } from './analytics.js';
 import { destroyAllCharts, renderCharts } from './chartManager.js';
 import { exportPackage } from './exportManager.js';
 import { importPackage } from './importManager.js';
@@ -1273,8 +1273,33 @@ function historyPage() {
   `;
 }
 
+function renderHeatmap(data) {
+  const levels = ['bg-ink-100', 'bg-teal-100', 'bg-teal-300', 'bg-teal-500', 'bg-teal-700'];
+  const months = [];
+  let currentMonth = '';
+  const cells = data.map((day) => {
+    const m = day.date.slice(0, 7);
+    const isNew = m !== currentMonth;
+    if (isNew) currentMonth = m;
+    const label = new Intl.DateTimeFormat(undefined, { month: 'short' }).format(new Date(`${day.date}T00:00:00`));
+    return `<div class="heatmap-cell ${levels[day.level]}" title="${day.date}: ${day.minutes}m" data-month-start="${isNew ? label : ''}"></div>`;
+  }).join('');
+  return `<div class="heatmap-grid">${cells}</div>`;
+}
+
 function analyticsPage() {
   const a = state.analytics;
+  const tickets = state.tickets;
+  const heatmapData = buildHeatmapData(tickets);
+  const goalData = buildGoalVsActual(tickets, state.settings, 30);
+  const agingData = buildTicketAgingData(tickets);
+  const focusData = buildFocusScore(tickets, 30);
+  const stackedData = buildCategoryStackedBar(tickets, 8);
+  const velocityData = buildCompletionVelocity(tickets, 30);
+  const longestSession = buildLongestSession(tickets);
+  const longestSessionText = longestSession
+    ? `${formatMinutes(longestSession.duration || 0)} — ${escapeHtml(longestSession.ticketTitle || 'Unknown')}`
+    : '—';
   return `
     <div class="space-y-5">
       ${renderStatCards([
@@ -1283,6 +1308,7 @@ function analyticsPage() {
         { label: 'Hours Today', value: `${a.kpis.hoursToday}h`, icon: 'clock-4' },
         { label: 'Avg Completion', value: `${a.kpis.averageCompletionHours}h`, icon: 'timer-reset' }
       ])}
+
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
         <h2 class="text-xl font-semibold text-ink-900">Analytics Summary</h2>
         <div class="mt-5">
@@ -1292,12 +1318,57 @@ function analyticsPage() {
             { label: 'Most Worked Category', value: a.kpis.mostWorkedCategory || '—', className: 'analytics-summary-card', valueClassName: 'analytics-summary-value analytics-summary-text' },
             { label: 'Paused Tickets', value: a.kpis.paused, className: 'analytics-summary-card', valueClassName: 'analytics-summary-value' },
             { label: 'Pending Tickets', value: a.kpis.pending, className: 'analytics-summary-card', valueClassName: 'analytics-summary-value' },
-            { label: 'Archived Tickets', value: a.kpis.archived, className: 'analytics-summary-card', valueClassName: 'analytics-summary-value' }
+            { label: 'Longest Session', value: longestSessionText, className: 'analytics-summary-card', valueClassName: 'analytics-summary-value analytics-summary-text' }
           ], {
             gridClass: 'grid gap-3 sm:grid-cols-2 md:grid-cols-3'
           })}
         </div>
       </section>
+
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Work Intensity Heatmap</h2>
+        <p class="mt-1 text-sm text-ink-500">Daily work minutes over the past year. Darker = more time logged.</p>
+        <div class="mt-5 overflow-x-auto">${renderHeatmap(heatmapData)}</div>
+        <div class="mt-3 flex items-center gap-2 text-xs text-ink-400">
+          <span>Less</span>
+          <span class="h-3 w-3 rounded-sm bg-ink-100"></span>
+          <span class="h-3 w-3 rounded-sm bg-teal-100"></span>
+          <span class="h-3 w-3 rounded-sm bg-teal-300"></span>
+          <span class="h-3 w-3 rounded-sm bg-teal-500"></span>
+          <span class="h-3 w-3 rounded-sm bg-teal-700"></span>
+          <span>More</span>
+        </div>
+      </section>
+
+      <section class="grid gap-5 xl:grid-cols-2">
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Goal vs Actual (30 days)</h2>
+          <p class="mt-1 text-sm text-ink-500">Daily logged hours vs your workday target.</p>
+          <div class="chart-frame mt-4"><canvas id="analytics-goal-vs-actual"></canvas></div>
+        </div>
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Focus Score (30 days)</h2>
+          <p class="mt-1 text-sm text-ink-500">Daily 0–100 score based on sessions, completion rate, and pause frequency.</p>
+          <div class="chart-frame mt-4"><canvas id="analytics-focus-score"></canvas></div>
+        </div>
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Completion Velocity (30 days)</h2>
+          <p class="mt-1 text-sm text-ink-500">Rolling 7-day average of tickets completed per day.</p>
+          <div class="chart-frame mt-4"><canvas id="analytics-velocity"></canvas></div>
+        </div>
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Ticket Aging</h2>
+          <p class="mt-1 text-sm text-ink-500">How long Planned/Paused tickets have been waiting.</p>
+          <div class="chart-frame mt-4"><canvas id="analytics-aging"></canvas></div>
+        </div>
+      </section>
+
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Category Time Breakdown (8 weeks)</h2>
+        <p class="mt-1 text-sm text-ink-500">Weekly hours per category — see where time actually goes.</p>
+        <div class="chart-frame mt-4" style="min-height:320px"><canvas id="analytics-category-stacked"></canvas></div>
+      </section>
+
       <section class="grid gap-5 xl:grid-cols-2">
         <div class="glass-strong rounded-[1.9rem] p-5 md:p-6"><h2 class="text-xl font-semibold text-ink-900">Completion Rate</h2><div class="chart-frame mt-4"><canvas id="analytics-completion-rate"></canvas></div></div>
         <div class="glass-strong rounded-[1.9rem] p-5 md:p-6"><h2 class="text-xl font-semibold text-ink-900">Daily Hours Worked</h2><div class="chart-frame mt-4"><canvas id="analytics-daily-hours"></canvas></div></div>
@@ -1363,6 +1434,48 @@ function mountCharts() {
     };
   }
   if (state.route === 'analytics') {
+    const tickets = state.tickets;
+    const goalData = buildGoalVsActual(tickets, state.settings, 30);
+    const agingData = buildTicketAgingData(tickets);
+    const focusData = buildFocusScore(tickets, 30);
+    const stackedData = buildCategoryStackedBar(tickets, 8);
+    const velocityData = buildCompletionVelocity(tickets, 30);
+    specs['analytics-goal-vs-actual'] = {
+      type: 'bar',
+      labels: goalData.labels,
+      datasets: [
+        { label: 'Actual (h)', data: goalData.actual, backgroundColor: '#0f766e' },
+        { label: 'Target (h)', data: goalData.target, backgroundColor: 'rgba(239,68,68,0.18)', borderColor: '#ef4444', borderWidth: 2, type: 'line', fill: false, tension: 0, pointRadius: 0 }
+      ],
+      options: { plugins: { legend: { display: true } } }
+    };
+    specs['analytics-focus-score'] = {
+      type: 'line',
+      labels: focusData.labels,
+      data: focusData.values,
+      color: '#7c3aed',
+      options: { plugins: { legend: { display: false } }, scales: { y: { min: 0, max: 100 } } }
+    };
+    specs['analytics-velocity'] = {
+      type: 'line',
+      labels: velocityData.labels,
+      data: velocityData.values,
+      color: '#2563eb',
+      options: { plugins: { legend: { display: false } } }
+    };
+    specs['analytics-aging'] = {
+      type: 'bar',
+      labels: agingData.labels,
+      data: agingData.values,
+      color: '#f59e0b',
+      options: { plugins: { legend: { display: false } } }
+    };
+    specs['analytics-category-stacked'] = {
+      type: 'bar',
+      labels: stackedData.labels,
+      datasets: stackedData.datasets,
+      options: { plugins: { legend: { display: true } }, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } } }
+    };
     specs['analytics-completion-rate'] = {
       type: 'line',
       labels: charts.completionRate.labels,
