@@ -320,9 +320,9 @@ export function renderKeyValueList(items = []) {
   return `
     <dl class="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
       ${items.map((item) => `
-        <div class="kv-card rounded-xl border border-ink-100 bg-ink-50/50 p-3.5">
-          <dt class="section-label">${escapeHtml(item.label)}</dt>
-          <dd class="mt-1.5 text-sm font-semibold text-ink-900">${escapeHtml(String(item.value))}</dd>
+        <div class="kv-card rounded-xl border border-ink-100 bg-ink-50/50 p-3.5 ${item.className || ''}">
+          <dt class="section-label ${item.labelClassName || ''}">${escapeHtml(item.label)}</dt>
+          <dd class="mt-1.5 text-sm font-semibold text-ink-900 ${item.valueClassName || ''}">${escapeHtml(String(item.value))}</dd>
         </div>
       `).join('')}
     </dl>

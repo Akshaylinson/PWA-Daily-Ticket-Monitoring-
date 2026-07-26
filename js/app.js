@@ -349,14 +349,14 @@ function ticketDetails(ticket) {
   const feedback = ticket.feedback || {};
   return `
     <div class="space-y-5">
-      <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-12">
         ${renderKeyValueList([
-          { label: 'Title', value: escapeHtml(ticket.title) },
-          { label: 'Category', value: escapeHtml(ticket.category || 'General') },
-          { label: 'Priority', value: escapeHtml(ticket.priority || 'Medium') },
-          { label: 'Status', value: ticket.status },
-          { label: 'Planned Date', value: formatDate(ticket.planned_date) },
-          { label: 'Total Working', value: formatMinutes(ticket.total_working_minutes || 0) }
+          { label: 'Title', value: escapeHtml(ticket.title), className: 'ticket-summary-card md:col-span-2 xl:col-span-6', valueClassName: 'ticket-mini-title' },
+          { label: 'Category', value: escapeHtml(ticket.category || 'General'), className: 'ticket-summary-card xl:col-span-3' },
+          { label: 'Priority', value: escapeHtml(ticket.priority || 'Medium'), className: 'ticket-summary-card xl:col-span-3' },
+          { label: 'Status', value: ticket.status, className: 'ticket-summary-card xl:col-span-4' },
+          { label: 'Planned Date', value: formatDate(ticket.planned_date), className: 'ticket-summary-card xl:col-span-4' },
+          { label: 'Total Working', value: formatMinutes(ticket.total_working_minutes || 0), className: 'ticket-summary-card xl:col-span-4' }
         ])}
       </div>
       ${live}
