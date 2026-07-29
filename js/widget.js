@@ -17,6 +17,10 @@ function _formatClock(seconds) {
 
 // ── DOM root ────────────────────────────────────────────────────────────────
 const WIDGET_ID = 'ewt-widget';
+const WIDGET_POSITION_KEY = 'ewt-widget-position-v1';
+const WIDGET_DEFAULT_OFFSET = 24;
+const WIDGET_MIN_EDGE_GAP = 12;
+const WIDGET_HEADER_HEIGHT = 48;
 
 let _ticket       = null;   // current working or paused ticket
 let _timerHandle  = null;   // setInterval id
@@ -26,6 +30,76 @@ let _onComplete   = null;   // async () => void
 let _onToggle     = null;   // async (subtaskId) => void
 let _expanded     = false;
 let _subtasksOpen = false;
+let _dragState    = null;
+let _suppressNextClick = false;
+let _positionListenerBound = false;
+
+function _readSavedPosition() {
+  try {
+    const raw = localStorage.getItem(WIDGET_POSITION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Number.isFinite(parsed?.left) || !Number.isFinite(parsed?.top)) return null;
+    return { left: parsed.left, top: parsed.top };
+  } catch (_) {
+    return null;
+  }
+}
+
+function _savePosition(position) {
+  try {
+    localStorage.setItem(WIDGET_POSITION_KEY, JSON.stringify({
+      left: Math.round(position.left),
+      top: Math.round(position.top)
+    }));
+  } catch (_) {}
+}
+
+function _clearPosition(root) {
+  root.style.left = '';
+  root.style.top = '';
+  root.style.right = `${WIDGET_DEFAULT_OFFSET}px`;
+  root.style.bottom = `${WIDGET_DEFAULT_OFFSET}px`;
+}
+
+function _clampPosition(root, position) {
+  const rect = root.getBoundingClientRect();
+  const width = rect.width || 280;
+  const height = rect.height || 80;
+  const maxLeft = Math.max(WIDGET_MIN_EDGE_GAP, window.innerWidth - width - WIDGET_MIN_EDGE_GAP);
+  const maxTop = Math.max(WIDGET_MIN_EDGE_GAP, window.innerHeight - height - WIDGET_MIN_EDGE_GAP);
+  return {
+    left: Math.min(Math.max(position.left, WIDGET_MIN_EDGE_GAP), maxLeft),
+    top: Math.min(Math.max(position.top, WIDGET_MIN_EDGE_GAP), maxTop)
+  };
+}
+
+function _applyPosition(root, position) {
+  const next = _clampPosition(root, position);
+  root.style.left = `${next.left}px`;
+  root.style.top = `${next.top}px`;
+  root.style.right = 'auto';
+  root.style.bottom = 'auto';
+  root.dataset.widgetPosition = 'custom';
+  return next;
+}
+
+function _getCurrentPosition(root) {
+  const rect = root.getBoundingClientRect();
+  return { left: rect.left, top: rect.top };
+}
+
+function _ensurePositionListener() {
+  if (_positionListenerBound) return;
+  _positionListenerBound = true;
+  window.addEventListener('resize', () => {
+    const saved = _readSavedPosition();
+    if (!saved) return;
+    const root = document.getElementById(WIDGET_ID);
+    if (!root || !document.body.contains(root)) return;
+    _applyPosition(root, saved);
+  });
+}
 
 // ── Public API ───────────────────────────────────────────────────────────────
 
@@ -54,7 +128,14 @@ export function mountWidget(ticket, handlers = {}) {
     _bindEvents(root);
   }
 
+  _ensurePositionListener();
   _render(root);
+  const savedPosition = _readSavedPosition();
+  if (savedPosition) {
+    _applyPosition(root, savedPosition);
+  } else if (!root.style.left || !root.style.top) {
+    _clearPosition(root);
+  }
   _startTimer();
 }
 
@@ -66,6 +147,7 @@ export function destroyWidget() {
   _ticket       = null;
   _expanded     = false;
   _subtasksOpen = false;
+  _dragState    = null;
 }
 
 /** Call after a subtask toggle to refresh the checklist in-place. */
@@ -124,7 +206,7 @@ function _render(root) {
 
   root.innerHTML = `
     <!-- Collapsed bubble -->
-    <button class="ewt-bubble ${isPaused ? 'ewt-bubble--paused' : ''} ${_expanded ? 'ewt-bubble--hidden' : ''}" data-widget-action="toggle-expand" title="${isPaused ? 'Paused — click to open' : 'Open work widget'}">
+    <button class="ewt-bubble ${isPaused ? 'ewt-bubble--paused' : ''} ${_expanded ? 'ewt-bubble--hidden' : ''}" data-widget-action="toggle-expand" data-widget-drag-handle="true" title="${isPaused ? 'Paused — drag to move, click to open' : 'Open work widget'}">
       <span class="ewt-bubble-ring ${isPaused ? 'ewt-bubble-ring--paused' : ''}"></span>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         ${isPaused
@@ -137,7 +219,11 @@ function _render(root) {
     <!-- Expanded panel -->
     <div class="ewt-panel ${_expanded ? '' : 'ewt-panel--hidden'}">
       <!-- Header -->
-      <div class="ewt-panel-header ${isPaused ? 'ewt-panel-header--paused' : ''}">
+      <div class="ewt-panel-header ${isPaused ? 'ewt-panel-header--paused' : ''}" data-widget-drag-handle="true" title="Drag widget">
+        <span class="ewt-drag-grip" aria-hidden="true">
+          <span></span><span></span><span></span>
+          <span></span><span></span><span></span>
+        </span>
         <div class="ewt-panel-dot ${isPaused ? 'ewt-panel-dot--paused' : ''}"></div>
         <div class="ewt-panel-title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
         <span class="ewt-status-chip ${isPaused ? 'ewt-status-chip--paused' : 'ewt-status-chip--working'}">${isPaused ? 'Paused' : 'Working'}</span>
@@ -229,8 +315,101 @@ function _stopTimer() {
 
 // ── Events ───────────────────────────────────────────────────────────────────
 
+function _startDrag(root, handle, event) {
+  if (event.button !== 0) return;
+  if (event.target.closest('[data-widget-action]')) return;
+
+  const startRect = root.getBoundingClientRect();
+  const isCustom = root.dataset.widgetPosition === 'custom';
+  const estimatedWidth = Math.max(startRect.width, 280);
+  const estimatedHeight = Math.max(startRect.height, 80);
+  const startLeft = isCustom ? startRect.left : Math.max(WIDGET_MIN_EDGE_GAP, window.innerWidth - estimatedWidth - WIDGET_DEFAULT_OFFSET);
+  const startTop = isCustom ? startRect.top : Math.max(WIDGET_MIN_EDGE_GAP, window.innerHeight - estimatedHeight - WIDGET_DEFAULT_OFFSET);
+
+  if (!isCustom) {
+    root.style.left = `${startLeft}px`;
+    root.style.top = `${startTop}px`;
+    root.style.right = 'auto';
+    root.style.bottom = 'auto';
+  }
+
+  _dragState = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    startLeft,
+    startTop,
+    moved: false,
+    handle
+  };
+
+  handle.setPointerCapture?.(event.pointerId);
+  root.classList.add('ewt-widget--dragging');
+  event.preventDefault();
+}
+
+function _moveDrag(root, event) {
+  if (!_dragState || event.pointerId !== _dragState.pointerId) return;
+  const deltaX = event.clientX - _dragState.startX;
+  const deltaY = event.clientY - _dragState.startY;
+  if (Math.abs(deltaX) > 3 || Math.abs(deltaY) > 3) {
+    _dragState.moved = true;
+  }
+  if (!_dragState.moved) return;
+
+  const next = _clampPosition(root, {
+    left: _dragState.startLeft + deltaX,
+    top: _dragState.startTop + deltaY
+  });
+  root.style.left = `${next.left}px`;
+  root.style.top = `${next.top}px`;
+  root.style.right = 'auto';
+  root.style.bottom = 'auto';
+}
+
+function _endDrag(root, event) {
+  if (!_dragState || event.pointerId !== _dragState.pointerId) return;
+  const wasMoved = _dragState.moved;
+  const next = _clampPosition(root, {
+    left: parseFloat(root.style.left) || root.getBoundingClientRect().left,
+    top: parseFloat(root.style.top) || root.getBoundingClientRect().top
+  });
+  _applyPosition(root, next);
+  _savePosition(next);
+  _dragState.handle?.releasePointerCapture?.(event.pointerId);
+  root.classList.remove('ewt-widget--dragging');
+  _dragState = null;
+  if (wasMoved) {
+    _suppressNextClick = true;
+    setTimeout(() => { _suppressNextClick = false; }, 0);
+  }
+}
+
 function _bindEvents(root) {
+  root.addEventListener('pointerdown', (event) => {
+    const handle = event.target.closest('[data-widget-drag-handle="true"]');
+    if (!handle) return;
+    _startDrag(root, handle, event);
+  });
+
+  root.addEventListener('pointermove', (event) => {
+    _moveDrag(root, event);
+  });
+
+  root.addEventListener('pointerup', (event) => {
+    _endDrag(root, event);
+  });
+
+  root.addEventListener('pointercancel', (event) => {
+    _endDrag(root, event);
+  });
+
   root.addEventListener('click', async (e) => {
+    if (_suppressNextClick) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     const btn = e.target.closest('[data-widget-action]');
     if (btn) {
       const action = btn.dataset.widgetAction;
@@ -289,6 +468,9 @@ function _css() {
   gap: 10px;
   pointer-events: none;
 }
+#ewt-widget.ewt-widget--dragging {
+  user-select: none;
+}
 #ewt-widget * { box-sizing: border-box; }
 #ewt-widget button, #ewt-widget a, #ewt-widget label { pointer-events: all; }
 
@@ -310,7 +492,10 @@ function _css() {
   box-shadow: 0 4px 20px rgba(13,148,136,0.40);
   transition: transform 180ms ease, box-shadow 180ms ease;
   pointer-events: all;
+  touch-action: none;
+  cursor: grab;
 }
+.ewt-bubble:active { cursor: grabbing; }
 .ewt-bubble--paused {
   background: linear-gradient(135deg, #7c3aed 0%, #a78bfa 100%);
   box-shadow: 0 4px 20px rgba(124,58,237,0.35);
@@ -368,9 +553,26 @@ function _css() {
   padding: 12px 14px 10px;
   border-bottom: 1px solid rgba(226,232,240,0.60);
   background: linear-gradient(135deg, rgba(13,148,136,0.06) 0%, transparent 100%);
+  cursor: grab;
 }
 .ewt-panel-header--paused {
   background: linear-gradient(135deg, rgba(124,58,237,0.07) 0%, transparent 100%);
+}
+.ewt-panel-header:active { cursor: grabbing; }
+.ewt-drag-grip {
+  display: grid;
+  grid-template-columns: repeat(2, 4px);
+  gap: 2px 3px;
+  padding: 2px 4px 2px 0;
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+.ewt-drag-grip span {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.7;
 }
 .ewt-panel-dot {
   width: 8px; height: 8px;
