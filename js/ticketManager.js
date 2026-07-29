@@ -48,12 +48,14 @@ export function normalizeTicket(ticket = {}) {
     completed_at: ticket.completed_at || null,
     archived_at: ticket.archived_at || null,
     paused_at: ticket.paused_at || null,
+    total_working_seconds: Number.isFinite(ticket.total_working_seconds) ? ticket.total_working_seconds : Math.max(0, (Number.isFinite(ticket.total_working_minutes) ? ticket.total_working_minutes : 0) * 60),
     total_working_minutes: Number.isFinite(ticket.total_working_minutes) ? ticket.total_working_minutes : 0,
     sessions: asArray(ticket.sessions).map((session) => ({
       id: session.id || uid('session-'),
       start: session.start || null,
       end: session.end || null,
-      duration: Number.isFinite(session.duration) ? session.duration : 0
+      duration: Number.isFinite(session.duration) ? session.duration : 0,
+      duration_seconds: Number.isFinite(session.duration_seconds) ? session.duration_seconds : (Number.isFinite(session.duration) ? session.duration * 60 : 0)
     })),
     subtasks,
     subtask_progress: computeSubtaskProgress(subtasks),
@@ -74,11 +76,31 @@ function minutesBetween(start, end = new Date()) {
   return Math.max(0, Math.round((endDate - startDate) / 60000));
 }
 
-export function getTicketMinutes(ticket, now = new Date()) {
+function secondsBetween(start, end = new Date()) {
+  if (!start) return 0;
+  const startDate = new Date(start);
+  const endDate = new Date(end);
+  return Math.max(0, Math.floor((endDate - startDate) / 1000));
+}
+
+function getCompletedTicketSeconds(ticket) {
   const normalized = normalizeTicket(ticket);
-  const completedSessions = normalized.sessions.reduce((total, session) => total + (session.duration || minutesBetween(session.start, session.end)), 0);
-  const liveSession = normalized.status === STATUSES.WORKING && normalized.started_at ? minutesBetween(normalized.started_at, now) : 0;
+  return normalized.sessions.reduce((total, session) => {
+    if (Number.isFinite(session.duration_seconds)) return total + session.duration_seconds;
+    if (Number.isFinite(session.duration)) return total + (session.duration * 60);
+    return total + secondsBetween(session.start, session.end);
+  }, 0);
+}
+
+export function getTicketSeconds(ticket, now = new Date()) {
+  const normalized = normalizeTicket(ticket);
+  const completedSessions = getCompletedTicketSeconds(normalized);
+  const liveSession = normalized.status === STATUSES.WORKING && normalized.started_at ? secondsBetween(normalized.started_at, now) : 0;
   return completedSessions + liveSession;
+}
+
+export function getTicketMinutes(ticket, now = new Date()) {
+  return Math.round(getTicketSeconds(ticket, now) / 60);
 }
 
 export function getSubtaskProgress(ticket) {
@@ -103,6 +125,7 @@ async function recordHistory(entry) {
 
 async function saveTicket(ticket, historyEntry) {
   const normalized = normalizeTicket(ticket);
+  normalized.total_working_seconds = getCompletedTicketSeconds(normalized);
   normalized.total_working_minutes = getTicketMinutes(normalized);
   normalized.subtask_progress = getSubtaskProgress(normalized);
   normalized.updated_timestamp = Date.now();
@@ -230,7 +253,8 @@ export async function pauseTicket(id) {
     id: uid('session-'),
     start: ticket.started_at,
     end: now,
-    duration: minutesBetween(ticket.started_at, now)
+    duration: minutesBetween(ticket.started_at, now),
+    duration_seconds: secondsBetween(ticket.started_at, now)
   };
   ticket.sessions = [...ticket.sessions, session];
   ticket.status = STATUSES.PAUSED;
@@ -273,7 +297,7 @@ export async function completeTicket(id, completion = {}) {
   if (ticket.status === STATUSES.WORKING && ticket.started_at) {
     ticket.sessions = [
       ...ticket.sessions,
-      { id: uid('session-'), start: ticket.started_at, end: now, duration: minutesBetween(ticket.started_at, now) }
+      { id: uid('session-'), start: ticket.started_at, end: now, duration: minutesBetween(ticket.started_at, now), duration_seconds: secondsBetween(ticket.started_at, now) }
     ];
   }
   ticket.status = STATUSES.COMPLETED;
@@ -308,7 +332,7 @@ export async function archiveTicket(id) {
   if (ticket.status === STATUSES.WORKING && ticket.started_at) {
     ticket.sessions = [
       ...ticket.sessions,
-      { id: uid('session-'), start: ticket.started_at, end: now, duration: minutesBetween(ticket.started_at, now) }
+      { id: uid('session-'), start: ticket.started_at, end: now, duration: minutesBetween(ticket.started_at, now), duration_seconds: secondsBetween(ticket.started_at, now) }
     ];
   }
   ticket.status = STATUSES.ARCHIVED;

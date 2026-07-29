@@ -1,18 +1,27 @@
 /**
  * Floating Work Widget
- * Appears only when a ticket is in Working status.
+ * Appears while a ticket is active (Working or Paused) and stays visible
+ * until the ticket is completed or archived.
  * Shows: live timer, quick actions (Pause / Complete / Open Dashboard),
  * and an inline subtask checklist.
  */
 
-import { escapeHtml, formatMinutes } from './utils.js';
+import { escapeHtml } from './utils.js';
+
+function _formatClock(seconds) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+}
 
 // ── DOM root ────────────────────────────────────────────────────────────────
 const WIDGET_ID = 'ewt-widget';
 
-let _ticket       = null;   // current working ticket
+let _ticket       = null;   // current working or paused ticket
 let _timerHandle  = null;   // setInterval id
 let _onPause      = null;   // async () => void
+let _onResume     = null;   // async () => void
 let _onComplete   = null;   // async () => void
 let _onToggle     = null;   // async (subtaskId) => void
 let _expanded     = false;
@@ -26,8 +35,9 @@ let _subtasksOpen = false;
  * @param {object} handlers - { onPause, onComplete, onToggleSubtask }
  */
 export function mountWidget(ticket, handlers = {}) {
-  _ticket     = ticket;
-  _onPause    = handlers.onPause    || (() => {});
+  _ticket   = ticket;
+  _onPause  = handlers.onPause    || (() => {});
+  _onResume = handlers.onResume   || (() => {});
   _onComplete = handlers.onComplete || (() => {});
   _onToggle   = handlers.onToggleSubtask || (() => {});
 
@@ -45,7 +55,7 @@ export function mountWidget(ticket, handlers = {}) {
   }
 
   _render(root);
-  _startTimer(root);
+  _startTimer();
 }
 
 /** Remove the widget entirely. */
@@ -68,9 +78,17 @@ export function refreshWidget(ticket) {
 
 // ── Rendering ────────────────────────────────────────────────────────────────
 
-function _elapsed() {
-  if (!_ticket?.started_at) return 0;
-  return Math.max(0, Math.round((Date.now() - new Date(_ticket.started_at).getTime()) / 60000));
+const STATUSES_WORKING = 'Working';
+const STATUSES_PAUSED  = 'Paused';
+
+function _elapsedSeconds() {
+  const storedSeconds = Number(_ticket?.total_working_seconds);
+  const minuteFallback = Number(_ticket?.total_working_minutes || 0) * 60;
+  const baseSeconds = Math.max(0, Number.isFinite(storedSeconds) ? storedSeconds : minuteFallback);
+  if (_ticket?.status === STATUSES_WORKING && _ticket?.started_at) {
+    return baseSeconds + Math.max(0, Math.floor((Date.now() - new Date(_ticket.started_at).getTime()) / 1000));
+  }
+  return baseSeconds;
 }
 
 function _subtaskRows() {
@@ -98,26 +116,31 @@ function _progressBar() {
 }
 
 function _render(root) {
-  const mins    = _elapsed();
+  const secs    = _elapsedSeconds();
   const title   = _ticket?.title || 'Working…';
+  const isPaused = _ticket?.status === STATUSES_PAUSED;
   const hasSubs = (_ticket?.subtasks || []).filter(st => st.title).length > 0;
+  const clock   = _formatClock(secs);
 
   root.innerHTML = `
     <!-- Collapsed bubble -->
-    <button class="ewt-bubble ${_expanded ? 'ewt-bubble--hidden' : ''}" data-widget-action="toggle-expand" title="Open work widget">
-      <span class="ewt-bubble-ring"></span>
+    <button class="ewt-bubble ${isPaused ? 'ewt-bubble--paused' : ''} ${_expanded ? 'ewt-bubble--hidden' : ''}" data-widget-action="toggle-expand" title="${isPaused ? 'Paused — click to open' : 'Open work widget'}">
+      <span class="ewt-bubble-ring ${isPaused ? 'ewt-bubble-ring--paused' : ''}"></span>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+        ${isPaused
+          ? '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>'
+          : '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'}
       </svg>
-      <span class="ewt-bubble-timer" id="ewt-bubble-timer">${formatMinutes(mins)}</span>
+      <span class="ewt-bubble-timer" id="ewt-bubble-timer">${clock}</span>
     </button>
 
     <!-- Expanded panel -->
     <div class="ewt-panel ${_expanded ? '' : 'ewt-panel--hidden'}">
       <!-- Header -->
-      <div class="ewt-panel-header">
-        <div class="ewt-panel-dot"></div>
+      <div class="ewt-panel-header ${isPaused ? 'ewt-panel-header--paused' : ''}">
+        <div class="ewt-panel-dot ${isPaused ? 'ewt-panel-dot--paused' : ''}"></div>
         <div class="ewt-panel-title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
+        <span class="ewt-status-chip ${isPaused ? 'ewt-status-chip--paused' : 'ewt-status-chip--working'}">${isPaused ? 'Paused' : 'Working'}</span>
         <button class="ewt-panel-close" data-widget-action="toggle-expand" title="Minimise">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
             <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
@@ -127,19 +150,26 @@ function _render(root) {
 
       <!-- Timer -->
       <div class="ewt-timer-row">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ewt-timer-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ewt-timer-icon ${isPaused ? 'ewt-timer-icon--paused' : ''}">
           <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
         </svg>
-        <span class="ewt-timer-value" id="ewt-panel-timer">${formatMinutes(mins)}</span>
-        <span class="ewt-timer-label">elapsed</span>
+        <span class="ewt-timer-value" id="ewt-panel-timer">${clock}</span>
+        <span class="ewt-timer-label">${isPaused ? 'total logged' : 'elapsed'}</span>
       </div>
 
       <!-- Quick actions -->
       <div class="ewt-actions">
-        <button class="ewt-btn ewt-btn--secondary" data-widget-action="pause">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-          Pause
-        </button>
+        ${isPaused ? `
+          <button class="ewt-btn ewt-btn--resume" data-widget-action="resume">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            Resume
+          </button>
+        ` : `
+          <button class="ewt-btn ewt-btn--secondary" data-widget-action="pause">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+            Pause
+          </button>
+        `}
         <button class="ewt-btn ewt-btn--primary" data-widget-action="complete">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
           Complete
@@ -181,15 +211,17 @@ function _render(root) {
 
 // ── Timer ────────────────────────────────────────────────────────────────────
 
-function _startTimer(root) {
+function _startTimer() {
   _stopTimer();
   _timerHandle = setInterval(() => {
-    const mins = _elapsed();
+    // Only tick live when Working; Paused shows static accumulated time
+    if (_ticket?.status !== STATUSES_WORKING) return;
+    const clock = _formatClock(_elapsedSeconds());
     const t1 = document.getElementById('ewt-bubble-timer');
     const t2 = document.getElementById('ewt-panel-timer');
-    if (t1) t1.textContent = formatMinutes(mins);
-    if (t2) t2.textContent = formatMinutes(mins);
-  }, 30000); // refresh every 30 s (lightweight)
+    if (t1) t1.textContent = clock;
+    if (t2) t2.textContent = clock;
+  }, 1000); // tick every second
 }
 
 function _stopTimer() {
@@ -215,6 +247,10 @@ function _bindEvents(root) {
       }
       if (action === 'pause') {
         try { await _onPause(); } catch (_) {}
+        return;
+      }
+      if (action === 'resume') {
+        try { await _onResume(); } catch (_) {}
         return;
       }
       if (action === 'complete') {
@@ -246,7 +282,7 @@ function _css() {
   position: fixed;
   bottom: 24px;
   right: 24px;
-  z-index: 9999;
+  z-index: 2147483647;
   font-family: "Inter", "Segoe UI", system-ui, sans-serif;
   display: flex;
   flex-direction: column;
@@ -260,8 +296,8 @@ function _css() {
 /* ── Collapsed bubble ── */
 .ewt-bubble {
   position: relative;
-  width: 56px;
-  height: 56px;
+  width: 62px;
+  height: 62px;
   border-radius: 50%;
   background: linear-gradient(135deg, #0f766e 0%, #14b8a6 100%);
   color: #fff;
@@ -276,9 +312,14 @@ function _css() {
   transition: transform 180ms ease, box-shadow 180ms ease;
   pointer-events: all;
 }
+.ewt-bubble--paused {
+  background: linear-gradient(135deg, #7c3aed 0%, #a78bfa 100%);
+  box-shadow: 0 4px 20px rgba(124,58,237,0.35);
+}
+.ewt-bubble--paused:hover { box-shadow: 0 6px 28px rgba(124,58,237,0.50); }
 .ewt-bubble:hover { transform: scale(1.08); box-shadow: 0 6px 28px rgba(13,148,136,0.50); }
-.ewt-bubble svg { width: 20px; height: 20px; }
-.ewt-bubble-timer { font-size: 0.60rem; font-weight: 700; letter-spacing: 0.02em; line-height: 1; }
+.ewt-bubble svg { width: 18px; height: 18px; }
+.ewt-bubble-timer { font-size: 0.55rem; font-weight: 800; letter-spacing: 0.01em; line-height: 1; font-variant-numeric: tabular-nums; }
 .ewt-bubble--hidden { display: none; }
 
 /* Pulse ring */
@@ -289,10 +330,18 @@ function _css() {
   border: 2px solid rgba(20,184,166,0.50);
   animation: ewtPulse 2.4s ease-in-out infinite;
 }
+.ewt-bubble-ring--paused {
+  border-color: rgba(124,58,237,0.45);
+  animation: ewtPulsePaused 3s ease-in-out infinite;
+}
 @keyframes ewtPulse {
   0%   { transform: scale(1);    opacity: 0.7; }
   60%  { transform: scale(1.22); opacity: 0; }
   100% { transform: scale(1);    opacity: 0; }
+}
+@keyframes ewtPulsePaused {
+  0%,100% { opacity: 0.5; }
+  50%     { opacity: 0.1; }
 }
 
 /* ── Expanded panel ── */
@@ -321,14 +370,31 @@ function _css() {
   border-bottom: 1px solid rgba(226,232,240,0.60);
   background: linear-gradient(135deg, rgba(13,148,136,0.06) 0%, transparent 100%);
 }
+.ewt-panel-header--paused {
+  background: linear-gradient(135deg, rgba(124,58,237,0.07) 0%, transparent 100%);
+}
 .ewt-panel-dot {
   width: 8px; height: 8px;
   border-radius: 50%;
   background: #14b8a6;
   flex-shrink: 0;
-  box-shadow: 0 0 0 0 rgba(20,184,166,0.4);
   animation: ewtPulse 2.4s ease-in-out infinite;
 }
+.ewt-panel-dot--paused {
+  background: #a78bfa;
+  animation: ewtPulsePaused 3s ease-in-out infinite;
+}
+.ewt-status-chip {
+  font-size: 0.60rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  padding: 2px 7px;
+  flex-shrink: 0;
+}
+.ewt-status-chip--working { background: rgba(13,148,136,0.12); color: #0d9488; }
+.ewt-status-chip--paused  { background: rgba(124,58,237,0.12); color: #7c3aed; }
 .ewt-panel-title {
   flex: 1;
   font-size: 0.82rem;
@@ -360,12 +426,15 @@ function _css() {
   padding: 12px 14px 8px;
 }
 .ewt-timer-icon { width: 16px; height: 16px; color: #0d9488; flex-shrink: 0; }
+.ewt-timer-icon--paused { color: #7c3aed; }
 .ewt-timer-value {
-  font-size: 1.45rem;
+  font-size: 1.30rem;
   font-weight: 800;
   color: #0f172a;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.01em;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
+  font-family: "Inter", ui-monospace, monospace;
 }
 .ewt-timer-label { font-size: 0.70rem; color: #94a3b8; font-weight: 500; margin-top: 2px; }
 
@@ -405,6 +474,12 @@ function _css() {
   border: 1px solid rgba(245,158,11,0.25);
 }
 .ewt-btn--secondary:hover { background: rgba(245,158,11,0.16); }
+.ewt-btn--resume {
+  background: linear-gradient(135deg, #7c3aed 0%, #a78bfa 100%);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(124,58,237,0.28);
+}
+.ewt-btn--resume:hover { filter: brightness(1.08); }
 .ewt-btn--ghost {
   background: rgba(15,23,42,0.04);
   color: #475569;

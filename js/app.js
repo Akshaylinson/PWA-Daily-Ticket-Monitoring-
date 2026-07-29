@@ -9,6 +9,7 @@ import {
   duplicateForTomorrow,
   getHistoryEntries,
   getTicket,
+  getTicketSeconds,
   getSubtaskProgress,
   listTickets,
   normalizeTicket,
@@ -310,6 +311,25 @@ function renderAuth(error = '', values = {}) {
 
 function workingTicket() {
   return state.tickets.find((ticket) => ticket.status === STATUSES.WORKING) || null;
+}
+
+function activeTicket() {
+  return state.tickets.find((ticket) => ticket.status === STATUSES.WORKING || ticket.status === STATUSES.PAUSED) || null;
+}
+
+function ticketWorkClock(ticket) {
+  if (!ticket) return '00:00:00';
+  const baseSeconds = Math.max(0, Number(ticket.total_working_seconds || 0));
+  if (ticket.status === STATUSES.WORKING && ticket.started_at) {
+    const liveSeconds = Math.max(0, Math.floor((Date.now() - new Date(ticket.started_at).getTime()) / 1000));
+    return formatDurationClock(baseSeconds + liveSeconds);
+  }
+  return formatDurationClock(baseSeconds);
+}
+
+function ticketTotalClock(ticket) {
+  if (!ticket) return '00:00:00';
+  return formatDurationClock(Math.max(0, Number(ticket.total_working_seconds || 0)));
 }
 
 function isOverdue(ticket) {
@@ -713,7 +733,7 @@ function renderSubtaskChecklist(ticket) {
 
 function ticketDetails(ticket) {
   const live = ticket.status === STATUSES.WORKING && ticket.started_at
-    ? `<div class="rounded-2xl border border-teal-200 bg-teal-50 p-4 text-teal-900"><div class="text-xs uppercase tracking-[0.18em]">Live timer</div><div class="live-timer-clock mt-1 font-mono text-2xl font-semibold tabular-nums" data-live-timer-start="${ticket.started_at}">00:00:00</div></div>`
+    ? `<div class="rounded-2xl border border-teal-200 bg-teal-50 p-4 text-teal-900"><div class="text-xs uppercase tracking-[0.18em]">Live timer</div><div class="live-timer-clock mt-1 font-mono text-2xl font-semibold tabular-nums" data-live-timer-base-seconds="${Number(ticket.total_working_seconds || 0)}" data-live-timer-start="${ticket.started_at}">${ticketWorkClock(ticket)}</div></div>`
     : '';
   const feedback = ticket.feedback || {};
   const progress = subtaskProgress(ticket);
@@ -725,7 +745,7 @@ function ticketDetails(ticket) {
         { label: 'Priority', value: escapeHtml(ticket.priority || 'Medium'), className: 'ticket-summary-card', valueClassName: 'ticket-summary-value' },
         { label: 'Status', value: ticket.status, className: 'ticket-summary-card', valueClassName: 'ticket-summary-value' },
         { label: 'Planned Date', value: formatDate(ticket.planned_date), className: 'ticket-summary-card', valueClassName: 'ticket-summary-value' },
-        { label: 'Total Working', value: formatMinutes(ticket.total_working_minutes || 0), className: 'ticket-summary-card', valueClassName: 'ticket-summary-value' }
+        { label: 'Total Working', value: ticketTotalClock(ticket), className: 'ticket-summary-card', valueClassName: 'ticket-summary-value' }
       ], {
         gridClass: 'grid gap-3 sm:grid-cols-2 md:grid-cols-3'
       })}
@@ -1026,11 +1046,13 @@ function ticketMiniList(list, emptyTitle, emptyBody, gridClass = 'ticket-mini-gr
       <div class="ticket-mini-description text-sm text-ink-500">${escapeHtml(ticket.description || 'No description')}</div>
       <div class="mt-4 flex items-end justify-between gap-3">
         <div class="text-sm text-ink-600">${escapeHtml(ticket.category || 'General')}</div>
-        <div class="font-semibold text-ink-900">${formatMinutes(ticket.total_working_minutes || 0)}</div>
+        <div class="font-semibold text-ink-900">${ticketTotalClock(ticket)}</div>
       </div>
       <div class="mt-auto flex flex-wrap gap-2 pt-1">
         <button data-action="view-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Details</button>
         ${ticket.status === STATUSES.PLANNED ? `<button data-action="start-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Start</button>` : ''}
+        ${ticket.status === STATUSES.WORKING ? `<button data-action="pause-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Pause</button>` : ''}
+        ${ticket.status === STATUSES.PAUSED ? `<button data-action="resume-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Resume</button>` : ''}
       </div>
     </article>
   `).join('')}</div>`;
@@ -1206,31 +1228,34 @@ function dashboardPage() {
           ${badgeProgressGrid}
         </div>
         <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
-          <h2 class="text-xl font-semibold text-ink-900">Current Working Ticket</h2>
+          <h2 class="text-xl font-semibold text-ink-900">Current Active Ticket</h2>
           <div class="mt-5">
-            ${workingTicket() ? `
-              <article class="rounded-[1.6rem] border border-teal-200 bg-teal-50/60 p-5">
+            ${activeTicket() ? `
+              <article class="rounded-[1.6rem] border ${activeTicket().status === STATUSES.PAUSED ? 'border-violet-200 bg-violet-50/60' : 'border-teal-200 bg-teal-50/60'} p-5">
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div class="min-w-0">
-                    <button data-action="view-ticket" data-id="${workingTicket().id}" class="text-left text-lg font-semibold text-teal-950 hover:text-teal-700">${escapeHtml(workingTicket().title)}</button>
-                    <div class="mt-1 text-sm text-teal-900/80">${escapeHtml(workingTicket().description || 'No description')}</div>
+                    <button data-action="view-ticket" data-id="${activeTicket().id}" class="text-left text-lg font-semibold ${activeTicket().status === STATUSES.PAUSED ? 'text-violet-950 hover:text-violet-700' : 'text-teal-950 hover:text-teal-700'}">${escapeHtml(activeTicket().title)}</button>
+                    <div class="mt-1 text-sm ${activeTicket().status === STATUSES.PAUSED ? 'text-violet-900/80' : 'text-teal-900/80'}">${escapeHtml(activeTicket().description || 'No description')}</div>
                   </div>
-                  ${statusPill(workingTicket().status)}
+                  ${statusPill(activeTicket().status)}
                 </div>
                 <div class="mt-5 grid gap-3 sm:grid-cols-2">
-                  ${renderLabelValue('Started', formatDateTime(workingTicket().started_at))}
-                  <div class="rounded-2xl border border-teal-200 bg-white/80 p-4">
-                    <div class="text-xs uppercase tracking-[0.18em] text-teal-700">Elapsed</div>
-                    <div class="live-timer-clock mt-2 font-mono text-2xl font-semibold text-teal-950 tabular-nums" data-live-timer-start="${workingTicket().started_at}">00:00:00</div>
+                  ${renderLabelValue(activeTicket().status === STATUSES.PAUSED ? 'Paused At' : 'Started', formatDateTime(activeTicket().status === STATUSES.PAUSED ? activeTicket().paused_at : activeTicket().started_at))}
+                  <div class="rounded-2xl border ${activeTicket().status === STATUSES.PAUSED ? 'border-violet-200 bg-white/80' : 'border-teal-200 bg-white/80'} p-4">
+                    <div class="text-xs uppercase tracking-[0.18em] ${activeTicket().status === STATUSES.PAUSED ? 'text-violet-700' : 'text-teal-700'}">${activeTicket().status === STATUSES.PAUSED ? 'Total Logged' : 'Elapsed'}</div>
+                    <div class="live-timer-clock mt-2 font-mono text-2xl font-semibold ${activeTicket().status === STATUSES.PAUSED ? 'text-violet-950' : 'text-teal-950'} tabular-nums" data-live-timer-base-seconds="${Number(activeTicket().total_working_seconds || 0)}" data-live-timer-start="${activeTicket().status === STATUSES.WORKING ? activeTicket().started_at : ''}">${ticketWorkClock(activeTicket())}</div>
                   </div>
                 </div>
                 <div class="mt-5 flex flex-wrap gap-2">
-                  <button data-action="pause-ticket" data-id="${workingTicket().id}" class="control px-3 py-2 text-sm font-semibold">Pause</button>
-                  <button data-action="complete-ticket" data-id="${workingTicket().id}" class="rounded-2xl bg-teal-600 px-3 py-2 text-sm font-semibold text-white">Complete</button>
-                  <button data-action="view-ticket" data-id="${workingTicket().id}" class="control px-3 py-2 text-sm font-semibold">Details</button>
+                  ${activeTicket().status === STATUSES.PAUSED
+                    ? `<button data-action="resume-ticket" data-id="${activeTicket().id}" class="rounded-2xl bg-violet-600 px-3 py-2 text-sm font-semibold text-white">Resume</button>`
+                    : `<button data-action="pause-ticket" data-id="${activeTicket().id}" class="control px-3 py-2 text-sm font-semibold">Pause</button>`
+                  }
+                  <button data-action="complete-ticket" data-id="${activeTicket().id}" class="rounded-2xl bg-teal-600 px-3 py-2 text-sm font-semibold text-white">Complete</button>
+                  <button data-action="view-ticket" data-id="${activeTicket().id}" class="control px-3 py-2 text-sm font-semibold">Details</button>
                 </div>
               </article>
-            ` : renderEmptyState('No ticket is working right now', 'Start a planned ticket to begin tracking a session.', renderPrimaryButton('Create Ticket', 'new-ticket'))}
+            ` : renderEmptyState('No active ticket', 'Start a planned ticket to begin tracking a session.', renderPrimaryButton('Create Ticket', 'new-ticket'))}
           </div>
         </div>
       </section>
@@ -1651,15 +1676,17 @@ function mountCharts() {
 function refreshLiveTimers() {
   document.querySelectorAll('[data-live-timer-start]').forEach((node) => {
     const started = node.getAttribute('data-live-timer-start');
-    if (!started) return;
-    const seconds = Math.max(0, Math.floor((Date.now() - new Date(started).getTime()) / 1000));
+    const baseSeconds = Math.max(0, Number(node.getAttribute('data-live-timer-base-seconds') || 0));
+    const seconds = started
+      ? baseSeconds + Math.max(0, Math.floor((Date.now() - new Date(started).getTime()) / 1000))
+      : baseSeconds;
     node.textContent = formatDurationClock(seconds);
   });
 }
 
 function syncWidget() {
   if (!state.authenticated) { destroyWidget(); return; }
-  const wt = workingTicket();
+  const wt = activeTicket();
   if (!wt) { destroyWidget(); return; }
   mountWidget(wt, {
     onPause: async () => {
