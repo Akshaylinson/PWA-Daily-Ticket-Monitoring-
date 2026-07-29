@@ -174,9 +174,8 @@ function _render(root) {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
           Complete
         </button>
-        <a href="#dashboard" class="ewt-btn ewt-btn--ghost" data-widget-action="open-dashboard">
+        <a href="#dashboard" class="ewt-btn ewt-btn--ghost" data-widget-action="open-dashboard" aria-label="Open dashboard" title="Open dashboard">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-          Dashboard
         </a>
       </div>
 

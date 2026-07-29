@@ -1694,6 +1694,11 @@ function syncWidget() {
       toast('Ticket paused.', 'success');
       await reloadAndRender();
     },
+    onResume: async () => {
+      await resumeTicket(wt.id);
+      toast('Ticket resumed.', 'success');
+      await reloadAndRender();
+    },
     onComplete: () => {
       openCompletionEditor(wt.id);
     },
