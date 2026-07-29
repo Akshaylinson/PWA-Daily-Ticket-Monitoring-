@@ -1,4 +1,5 @@
 import { APP_NAME, CATEGORIES, DEFAULT_SETTINGS, PRIORITIES, ROUTES, STATUSES, STORES } from './constants.js';
+import { mountWidget, destroyWidget, refreshWidget } from './widget.js';
 import { openDB, getAll, getSettingsMap, put, clear, upsertSettings, getPresenceEntries, upsertPresence } from './db.js';
 import {
   archiveTicket,
@@ -1656,9 +1657,40 @@ function refreshLiveTimers() {
   });
 }
 
+function syncWidget() {
+  if (!state.authenticated) { destroyWidget(); return; }
+  const wt = workingTicket();
+  if (!wt) { destroyWidget(); return; }
+  mountWidget(wt, {
+    onPause: async () => {
+      await pauseTicket(wt.id);
+      toast('Ticket paused.', 'success');
+      await reloadAndRender();
+    },
+    onComplete: () => {
+      openCompletionEditor(wt.id);
+    },
+    onToggleSubtask: async (subtaskId) => {
+      const updated = await toggleSubtask(wt.id, subtaskId);
+      state.tickets = await listTickets();
+      const fresh = state.tickets.find((t) => t.id === wt.id) || null;
+      if (fresh && fresh.status === STATUSES.WORKING) {
+        refreshWidget(fresh);
+      } else {
+        destroyWidget();
+      }
+      if (updated?.status === STATUSES.COMPLETED) {
+        toast('All subtasks done — ticket completed.', 'success');
+        await reloadAndRender();
+      }
+    }
+  });
+}
+
 function renderApp() {
   if (!state.authenticated) {
     renderAuth();
+    destroyWidget();
     return;
   }
 
@@ -1668,6 +1700,7 @@ function renderApp() {
   renderShell(html, subtitle);
   mountCharts();
   refreshLiveTimers();
+  syncWidget();
 }
 
 async function reloadAndRender({ toastMessage = '', toastType = 'info' } = {}) {
