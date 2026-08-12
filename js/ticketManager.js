@@ -1,5 +1,5 @@
 import { STORES, STATUSES } from './constants.js';
-import { add, clear, getAll, getByKey, put, remove } from './db.js';
+import { clear, getAll, getByKey, put, remove } from './db.js';
 import { formatDateTime, formatTime, normalizeText, todayISO, tomorrowISO, uid } from './utils.js';
 
 function asArray(value) {
@@ -115,7 +115,8 @@ export function getTicketDisplayStatus(ticket) {
 }
 
 async function recordHistory(entry) {
-  await add(STORES.history, {
+  await put(STORES.history, {
+    id: uid('h-'),
     timestamp: Date.now(),
     date: todayISO(),
     time: formatTime(new Date()),
@@ -139,8 +140,7 @@ export async function listTickets() {
 }
 
 export async function getTicket(id) {
-  const ticket = await getByKey(STORES.tickets, id);
-  return ticket ? normalizeTicket(ticket) : null;
+  return (await getByKey(STORES.tickets, id)) ? normalizeTicket(await getByKey(STORES.tickets, id)) : null;
 }
 
 export async function createTicket(input) {
@@ -156,9 +156,9 @@ export async function createTicket(input) {
     total_working_minutes: 0,
     feedback: emptyFeedback()
   });
-  delete ticket.id;
-  const id = await add(STORES.tickets, ticket);
-  ticket.id = id;
+  ticket.id = uid();
+  await put(STORES.tickets, ticket);
+  const id = ticket.id;
   await recordHistory({
     action: 'ticket_created',
     ticket_id: id,
@@ -213,7 +213,8 @@ export async function toggleSubtask(ticketId, subtaskId) {
 export async function deleteTicket(id) {
   const current = await getTicket(id);
   if (!current) return false;
-  await remove(STORES.tickets, id);
+  // Remove using the actual stored key type
+  await remove(STORES.tickets, current.id);
   await recordHistory({
     action: 'ticket_deleted',
     ticket_id: id,
@@ -352,8 +353,7 @@ export async function archiveTicket(id) {
 }
 
 export async function moveTicketToStatus(id, targetStatus) {
-  const ticketId = Number.isNaN(Number(id)) ? id : Number(id);
-  const ticket = await getTicket(ticketId);
+  const ticket = await getTicket(id);
   if (!ticket || ticket.status === STATUSES.ARCHIVED) return ticket;
 
   const nextStatus = Object.values(STATUSES).includes(targetStatus) ? targetStatus : STATUSES.PLANNED;
@@ -408,9 +408,9 @@ export async function duplicateForTomorrow(id) {
     created_timestamp: Date.now(),
     updated_timestamp: Date.now()
   });
-  delete clone.id;
-  const newId = await add(STORES.tickets, clone);
-  clone.id = newId;
+  clone.id = uid();
+  await put(STORES.tickets, clone);
+  const newId = clone.id;
   await recordHistory({
     action: 'ticket_duplicated',
     ticket_id: newId,
@@ -441,7 +441,7 @@ export async function replaceAllTickets(tickets = []) {
 
 export async function replaceAllHistory(entries = []) {
   await clear(STORES.history);
-  for (const entry of entries) await add(STORES.history, entry);
+  for (const entry of entries) await put(STORES.history, { id: entry.id || uid('h-'), ...entry });
 }
 
 export async function addHistoryEntry(entry) {

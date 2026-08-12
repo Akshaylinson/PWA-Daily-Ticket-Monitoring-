@@ -1,5 +1,5 @@
 import { STORES } from './constants.js';
-import { add, clear, getAll, getByKey, put, remove } from './db.js';
+import { clear, getAll, getByKey, put, remove } from './db.js';
 import { todayISO, uid } from './utils.js';
 
 function normalizeJournalContent(value = '') {

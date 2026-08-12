@@ -1,5 +1,5 @@
 import { APP_NAME, CATEGORIES, DEFAULT_SETTINGS, PRIORITIES, ROUTES, STATUSES, STORES } from './constants.js';
-import { syncGetTickets, syncCreateTicket, syncUpdateTicket, syncDeleteTicket, syncGetHistory, syncAddHistory, syncGetJournal, syncSaveJournal, syncGetStickyNotes, syncSaveStickyNote, syncDeleteStickyNote, syncGetSettings, syncSaveSettings, syncUpsertPresence, setSyncRefreshCallback, startAutoRefresh } from './sync.js';
+import { syncGetTickets, syncCreateTicket, syncUpdateTicket, syncDeleteTicket, syncGetHistory, syncAddHistory, syncGetJournal, syncSaveJournal, syncDeleteJournal, syncGetStickyNotes, syncSaveStickyNote, syncDeleteStickyNote, syncGetSettings, syncSaveSettings, syncUpsertPresence, setSyncRefreshCallback, startAutoRefresh, cloudStartTicket, cloudPauseTicket, cloudResumeTicket, cloudCompleteTicket, cloudArchiveTicket, syncTicketAction } from './sync.js';
 import { mountWidget, destroyWidget, refreshWidget } from './widget.js';
 import { openDB, getAll, getSettingsMap, put, clear, upsertSettings, getPresenceEntries, upsertPresence } from './db.js';
 import {
@@ -219,43 +219,32 @@ async function loadData() {
   state.profile = { id: 1, employee_name: sess.employee_name, username: sess.uuid, uuid: sess.uuid, role: sess.role };
   state.authenticated = true;
 
-  try {
-    const [tickets, history, journal, notes, settings] = await Promise.all([
-      syncGetTickets().catch(() => []),
-      syncGetHistory().catch(() => []),
-      syncGetJournal().catch(() => []),
-      syncGetStickyNotes().catch(() => []),
-      syncGetSettings().catch(() => ({}))
-    ]);
-    state.tickets = tickets.map(normalizeTicket);
-    state.history = history;
-    state.journalEntries = journal;
-    state.stickyNotes = notes;
-    state.settings = { ...DEFAULT_SETTINGS, ...settings };
-    await syncUpsertPresence(todayISO()).catch(() => {});
-    state.presence = [{ date: todayISO(), timestamp: Date.now() }];
-  } catch {
-    // Fallback to IndexedDB cache if offline
-    await openDB();
-    const settingsMap = await getSettingsMap();
-    state.settings = { ...DEFAULT_SETTINGS, ...settingsMap };
-    state.tickets = await listTickets();
-    state.history = await getHistoryEntries();
-    state.journalEntries = await listJournalEntries();
-    state.stickyNotes = await listStickyNotes();
-    state.presence = await getPresenceEntries();
-  }
+  const [tickets, history, journal, notes, settings] = await Promise.all([
+    syncGetTickets().catch(() => []),
+    syncGetHistory().catch(() => []),
+    syncGetJournal().catch(() => []),
+    syncGetStickyNotes().catch(() => []),
+    syncGetSettings().catch(() => ({}))
+  ]);
+  state.tickets        = tickets.map(normalizeTicket);
+  state.history        = history;
+  state.journalEntries = journal;
+  state.stickyNotes    = notes;
+  state.settings       = { ...DEFAULT_SETTINGS, ...settings };
+  state.presence       = [{ date: todayISO(), timestamp: Date.now() }];
+  syncUpsertPresence(todayISO()).catch(() => {});
 
   if (state.settings.autoRescheduleOverdue) {
     const today = todayISO();
-    const overdue = state.tickets.filter((ticket) =>
-      ticket.planned_date && ticket.planned_date < today &&
-      (ticket.status === STATUSES.PLANNED || ticket.status === STATUSES.PAUSED)
+    const overdue = state.tickets.filter(t =>
+      t.planned_date && t.planned_date < today &&
+      (t.status === STATUSES.PLANNED || t.status === STATUSES.PAUSED)
     );
-    for (const ticket of overdue) {
-      await updateTicket(ticket.id, { planned_date: today });
+    for (const t of overdue) {
+      const updated = { ...t, planned_date: today };
+      state.tickets = state.tickets.map(x => x.id === t.id ? updated : x);
+      syncUpdateTicket(updated).catch(() => {});
     }
-    if (overdue.length) state.tickets = (await syncGetTickets()).map(normalizeTicket);
   }
   state.analytics = buildAnalytics(state.tickets, state.settings, state.presence);
 }
@@ -1683,31 +1672,28 @@ function syncWidget() {
   if (!wt) { destroyWidget(); return; }
   mountWidget(wt, {
     onPause: async () => {
-      await pauseTicket(wt.id);
+      const updated = cloudPauseTicket(wt);
+      state.tickets = state.tickets.map(t => String(t.id) === String(wt.id) ? updated : t);
+      renderApp();
+      syncTicketAction(updated, state.session).catch(() => {});
       toast('Ticket paused.', 'success');
-      await reloadAndRender();
     },
     onResume: async () => {
-      await resumeTicket(wt.id);
+      const updated = cloudResumeTicket(wt);
+      state.tickets = state.tickets.map(t => String(t.id) === String(wt.id) ? updated : t);
+      renderApp();
+      syncTicketAction(updated, state.session).catch(() => {});
       toast('Ticket resumed.', 'success');
-      await reloadAndRender();
     },
     onComplete: () => {
       openCompletionEditor(wt.id);
     },
     onToggleSubtask: async (subtaskId) => {
-      const updated = await toggleSubtask(wt.id, subtaskId);
-      state.tickets = await listTickets();
-      const fresh = state.tickets.find((t) => t.id === wt.id) || null;
-      if (fresh && fresh.status === STATUSES.WORKING) {
-        refreshWidget(fresh);
-      } else {
-        destroyWidget();
-      }
-      if (updated?.status === STATUSES.COMPLETED) {
-        toast('All subtasks done — ticket completed.', 'success');
-        await reloadAndRender();
-      }
+      const updatedSubtasks = (wt.subtasks || []).map(s => s.id === subtaskId ? { ...s, done: !s.done, completed: !s.done } : s);
+      const updated = { ...wt, subtasks: updatedSubtasks };
+      state.tickets = state.tickets.map(t => String(t.id) === String(wt.id) ? updated : t);
+      renderApp();
+      syncTicketAction(updated, state.session).catch(() => {});
     }
   });
 }
@@ -1745,7 +1731,7 @@ async function handleTicketSave(event) {
   const form = event.target;
   const data = new FormData(form);
   const mode = form.getAttribute('data-mode') || 'create';
-  const ticketId = Number(form.getAttribute('data-ticket-id'));
+  const ticketId = form.getAttribute('data-ticket-id') || '';
   const payload = {
     title: normalizeText(data.get('title')),
     description: normalizeText(data.get('description')),
@@ -1761,12 +1747,16 @@ async function handleTicketSave(event) {
   }
 
   if (mode === 'edit' && ticketId) {
-    await updateTicket(ticketId, payload);
-    await syncUpdateTicket({ ...payload, id: ticketId, employee_uuid: state.session?.uuid });
+    const existing = state.tickets.find(t => String(t.id) === String(ticketId));
+    const updated = { ...(existing || {}), ...payload, id: ticketId, updated_timestamp: Date.now() };
+    state.tickets = state.tickets.map(t => String(t.id) === String(ticketId) ? updated : t);
+    renderApp();
+    syncUpdateTicket({ ...updated, employee_uuid: state.session?.uuid }).catch(() => {});
     toast('Ticket updated.', 'success');
   } else {
-    const ticket = await createTicket(payload);
-    await syncCreateTicket({ ...ticket, employee_uuid: state.session?.uuid, assigned_by: state.session?.uuid });
+    const ticket = await syncCreateTicket({ ...payload, employee_uuid: state.session?.uuid, assigned_by: state.session?.uuid, status: 'Planned', created_timestamp: Date.now(), updated_timestamp: Date.now(), sessions: [], subtasks: payload.subtasks || [] });
+    state.tickets = [...state.tickets, normalizeTicket(ticket)];
+    renderApp();
     toast('Ticket created.', 'success');
   }
 
@@ -1838,21 +1828,29 @@ async function handleStickyNoteSave(event) {
 async function handleCompletionSave(event) {
   event.preventDefault();
   const form = event.target;
-  const ticketId = Number(form.getAttribute('data-ticket-id'));
+  const ticketId = form.getAttribute('data-ticket-id') || '';
   const data = new FormData(form);
-  await completeTicket(ticketId, {
+  const completion = {
     summary: normalizeText(data.get('summary')),
     problems: normalizeText(data.get('problems')),
     review: normalizeText(data.get('review')),
     notes: normalizeText(data.get('notes')),
     completion_notes: normalizeText(data.get('completion_notes'))
-  });
+  };
+  const t = state.tickets.find(x => String(x.id) === String(ticketId));
+  if (!t) { closeModal(); return; }
+  const updated = cloudCompleteTicket(t, completion);
+  state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? updated : x);
   if (state.settings.autoArchiveCompleted) {
-    await archiveTicket(ticketId);
+    const archived = cloudArchiveTicket(updated);
+    state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? archived : x);
+    syncTicketAction(archived, state.session).catch(() => {});
+  } else {
+    syncTicketAction(updated, state.session).catch(() => {});
   }
   closeModal();
+  renderApp();
   toast('Ticket completed.', 'success');
-  await reloadAndRender();
 }
 
 async function handleProfileSave(event) {
@@ -1958,7 +1956,7 @@ function openStickyNoteEditor(note = null) {
 }
 
 async function openTicketDetails(id) {
-  const ticket = await getTicket(Number(id));
+  const ticket = state.tickets.find(t => String(t.id) === String(id)) || null;
   if (!ticket) return;
   const footer = `
     ${ticketActionFooter(ticket)}
@@ -1973,55 +1971,81 @@ async function openTicketDetails(id) {
 }
 
 function openCompletionEditor(id) {
-  getTicket(Number(id)).then((ticket) => ticket && completionModal(ticket));
+  const ticket = state.tickets.find(t => String(t.id) === String(id)) || null;
+  if (ticket) completionModal(ticket);
 }
 
 async function processAction(action, id) {
-  const ticketId = Number(id);
+  const ticketId = id;
+  // Find ticket from state for cloud operations
+  const findTicket = () => state.tickets.find(t => String(t.id) === String(ticketId)) || null;
+
   switch (action) {
     case 'new-ticket':
       openTicketEditor(null, 'create');
       return;
     case 'edit-ticket': {
-      const ticket = await getTicket(ticketId);
+      const ticket = findTicket();
       if (ticket) openTicketEditor(ticket, 'edit');
       return;
     }
     case 'view-ticket':
       await openTicketDetails(ticketId);
       return;
-    case 'start-ticket':
-      await startTicket(ticketId);
+    case 'start-ticket': {
+      const t = findTicket(); if (!t) break;
+      const updated = cloudStartTicket(t);
+      state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? updated : x);
+      renderApp();
+      syncTicketAction(updated, state.session).catch(() => {});
       toast('Ticket started.', 'success');
-      break;
-    case 'pause-ticket':
-      await pauseTicket(ticketId);
+      return;
+    }
+    case 'pause-ticket': {
+      const t = findTicket(); if (!t) break;
+      const updated = cloudPauseTicket(t);
+      state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? updated : x);
+      renderApp();
+      syncTicketAction(updated, state.session).catch(() => {});
       toast('Ticket paused.', 'success');
-      break;
-    case 'resume-ticket':
-      await resumeTicket(ticketId);
+      return;
+    }
+    case 'resume-ticket': {
+      const t = findTicket(); if (!t) break;
+      const updated = cloudResumeTicket(t);
+      state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? updated : x);
+      renderApp();
+      syncTicketAction(updated, state.session).catch(() => {});
       toast('Ticket resumed.', 'success');
-      break;
+      return;
+    }
     case 'complete-ticket': {
       openCompletionEditor(ticketId);
       return;
     }
-    case 'archive-ticket':
-      await archiveTicket(ticketId);
+    case 'archive-ticket': {
+      const t = findTicket(); if (!t) break;
+      const updated = cloudArchiveTicket(t);
+      state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? updated : x);
+      renderApp();
+      syncTicketAction(updated, state.session).catch(() => {});
       toast('Ticket archived.', 'success');
-      break;
-    case 'duplicate-ticket':
-      await duplicateForTomorrow(ticketId);
+      return;
+    }
+    case 'duplicate-ticket': {
+      const t = findTicket(); if (!t) break;
+      const clone = { ...t, id: undefined, status: 'Planned', planned_date: tomorrowISO(), started_at: null, completed_at: null, archived_at: null, paused_at: null, sessions: [], total_working_minutes: 0, total_working_seconds: 0, completion_notes: '', feedback: {}, created_timestamp: Date.now(), updated_timestamp: Date.now(), subtasks: (t.subtasks || []).map(s => ({ ...s, done: false, completed: false })) };
+      await syncCreateTicket({ ...clone, employee_uuid: state.session?.uuid, assigned_by: state.session?.uuid });
       toast('Duplicated for tomorrow.', 'success');
       break;
+    }
     case 'delete-ticket':
-      if (!confirm('Delete this ticket permanently?')) {
-        return;
-      }
-      await deleteTicket(ticketId);
-      await syncDeleteTicket(ticketId);
+      if (!confirm('Delete this ticket permanently?')) return;
+      state.tickets = state.tickets.filter(x => String(x.id) !== String(ticketId));
+      renderApp();
+      syncDeleteTicket(ticketId).catch(() => {});
       toast('Ticket deleted.', 'success');
-      break;
+      return;
     default:
       break;
   }
@@ -2075,6 +2099,7 @@ function handleClick(event) {
       if (!confirm(`Delete the journal entry for ${selectedDate}?`)) return;
       deleteJournalEntry(selectedDate)
         .then(async () => {
+          await syncDeleteJournal(selectedDate);
           toast('Journal entry deleted.', 'success');
           await reloadAndRender();
         })
@@ -2163,16 +2188,22 @@ function handleClick(event) {
     processAction(action, id).catch((error) => toast(error.message || 'Action failed.', 'danger'));
   }
   if (action === 'reschedule-today') {
-    updateTicket(Number(id), { planned_date: todayISO() })
-      .then(() => reloadAndRender({ toastMessage: 'Rescheduled to today.', toastType: 'success' }))
-      .catch((error) => toast(error.message || 'Failed to reschedule.', 'danger'));
+    const t = state.tickets.find(x => String(x.id) === String(id));
+    if (t) {
+      const updated = { ...t, planned_date: todayISO() };
+      state.tickets = state.tickets.map(x => String(x.id) === String(id) ? updated : x);
+      renderApp();
+      syncTicketAction(updated, state.session).catch(() => {});
+      toast('Rescheduled to today.', 'success');
+    }
     return;
   }
   if (action === 'reschedule-all-overdue') {
     const overdue = state.tickets.filter(isOverdue);
-    Promise.all(overdue.map((ticket) => updateTicket(ticket.id, { planned_date: todayISO() })))
-      .then(() => reloadAndRender({ toastMessage: `${overdue.length} ticket${overdue.length === 1 ? '' : 's'} rescheduled to today.`, toastType: 'success' }))
-      .catch((error) => toast(error.message || 'Failed to reschedule.', 'danger'));
+    state.tickets = state.tickets.map(t => isOverdue(t) ? { ...t, planned_date: todayISO() } : t);
+    renderApp();
+    overdue.forEach(t => syncTicketAction({ ...t, planned_date: todayISO() }, state.session).catch(() => {}));
+    toast(`${overdue.length} ticket${overdue.length === 1 ? '' : 's'} rescheduled to today.`, 'success');
     return;
   }
 }
@@ -2192,16 +2223,15 @@ function handleChange(event) {
   const target = event.target;
   const subtaskToggleNode = target?.closest('[data-subtask-toggle]');
   if (subtaskToggleNode) {
-    const ticketId = Number(subtaskToggleNode.dataset.ticketId);
+    const ticketId = subtaskToggleNode.dataset.ticketId;
     const subtaskId = subtaskToggleNode.dataset.subtaskId;
-    (async () => {
-      const updated = await toggleSubtask(ticketId, subtaskId);
-      await reloadAndRender();
-      await openTicketDetails(ticketId);
-      if (updated?.status === STATUSES.COMPLETED) {
-        toast('Ticket completed from subtasks.', 'success');
-      }
-    })().catch((error) => toast(error.message || 'Unable to update subtask.', 'danger'));
+    const t = state.tickets.find(x => String(x.id) === String(ticketId));
+    if (!t) return;
+    const updatedSubtasks = (t.subtasks || []).map(s => s.id === subtaskId ? { ...s, done: !s.done, completed: !s.done } : s);
+    const updated = { ...t, subtasks: updatedSubtasks };
+    state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? updated : x);
+    renderApp();
+    syncTicketAction(updated, state.session).catch(() => {});
     return;
   }
   if (target?.id === 'import-file' && target.files?.[0]) {
