@@ -1,11 +1,19 @@
 import { ADMIN_ROUTES, renderAdminShell, renderEmployeeTable, renderEmployeeModal, renderAssignModal, renderAllTicketsTable, renderTeamKPIs, renderWorkloadChart } from './adminUi.js';
 import { renderModal, renderToast, statusPill } from './ui.js';
 import { escapeHtml, normalizeText, todayISO, tomorrowISO } from './utils.js';
-import {
-  setSyncRefreshCallback, startAutoRefresh,
-  syncGetEmployees, syncCreateEmployee, syncUpdateEmployee,
-  syncGetAllTickets, syncAssignTicket, syncGetTeamAnalytics
-} from './sync.js';
+import { apiGetEmployees, apiCreateEmployee, apiUpdateEmployee, apiGetAllTickets, apiAssignTicket, apiGetTeamAnalytics } from './api.js';
+
+async function fetchEmployees() {
+  try { return (await apiGetEmployees()).employees || []; } catch { return []; }
+}
+
+async function fetchAllTickets() {
+  try { return (await apiGetAllTickets()).tickets || []; } catch { return []; }
+}
+
+async function fetchTeamAnalytics() {
+  try { return (await apiGetTeamAnalytics()).analytics || {}; } catch { return {}; }
+}
 
 const root = document.getElementById('app');
 
@@ -55,9 +63,9 @@ function closeModal() {
 
 async function loadData() {
   const [employees, tickets, analytics] = await Promise.all([
-    syncGetEmployees().catch(() => []),
-    syncGetAllTickets().catch(() => []),
-    syncGetTeamAnalytics().catch(() => ({}))
+    fetchEmployees().catch(() => []),
+    fetchAllTickets().catch(() => []),
+    fetchTeamAnalytics().catch(() => ({}))
   ]);
   state.employees = employees;
   state.tickets   = tickets;
@@ -189,13 +197,7 @@ function renderApp() {
   window.lucide?.createIcons?.();
 }
 
-async function reloadAndRender(msg = '', type = 'info') {
-  await loadData();
-  renderApp();
-  if (msg) toast(msg, type);
-}
-
-// ── Event handlers ────────────────────────────────────────────────────────────
+// Event handlers
 
 function handleClick(event) {
   const node = event.target.closest('[data-action]');
@@ -240,9 +242,19 @@ function handleClick(event) {
       role: fd.get('role') || 'employee'
     };
     if (!payload.employee_name || !payload.username) { toast('Name and username are required.', 'warning'); return; }
-    const apiCall = empUuid ? syncUpdateEmployee({ ...payload, uuid: empUuid }) : syncCreateEmployee(payload);
+    const apiCall = empUuid ? apiUpdateEmployee({ ...payload, uuid: empUuid }) : apiCreateEmployee(payload);
     apiCall
-      .then(() => { closeModal(); reloadAndRender(empUuid ? 'Employee updated.' : 'Employee created.', 'success'); })
+      .then((res) => {
+        const employee = res?.employee || res;
+        if (employee?.uuid) {
+          state.employees = empUuid
+            ? state.employees.map((item) => String(item.uuid) === String(employee.uuid) ? employee : item)
+            : [...state.employees, employee];
+        }
+        closeModal();
+        renderApp();
+        toast(empUuid ? 'Employee updated.' : 'Employee created.', 'success');
+      })
       .catch(err => toast(err.message || 'Failed to save employee.', 'danger'));
     return;
   }
@@ -267,8 +279,16 @@ function handleClick(event) {
       assigned_by: state.session?.uuid
     };
     if (!payload.employee_uuid || !payload.title) { toast('Employee and title are required.', 'warning'); return; }
-    syncAssignTicket(payload)
-      .then(() => reloadAndRender('Ticket assigned.', 'success'))
+    apiAssignTicket(payload)
+      .then((res) => {
+        const ticket = res?.ticket || res;
+        if (ticket?.id) {
+          state.tickets = [...state.tickets, ticket];
+        }
+        closeModal();
+        renderApp();
+        toast('Ticket assigned.', 'success');
+      })
       .catch(err => toast(err.message || 'Failed to assign ticket.', 'danger'));
     return;
   }
@@ -302,12 +322,10 @@ async function init() {
   renderApp();
   await loadData();
   renderApp();
-
-  setSyncRefreshCallback(async () => { await loadData(); renderApp(); });
-  startAutoRefresh(15000);
 }
 
 init().catch(err => {
   console.error('Admin init error:', err);
   if (root) root.innerHTML = `<div class="min-h-screen grid place-items-center p-8 text-center"><div class="glass-strong rounded-[2rem] p-8 max-w-xl"><h1 class="text-2xl font-semibold text-ink-900">Admin panel failed to load</h1><p class="mt-3 text-sm text-ink-600">${escapeHtml(err.message || 'Unexpected error')}</p></div></div>`;
 });
+

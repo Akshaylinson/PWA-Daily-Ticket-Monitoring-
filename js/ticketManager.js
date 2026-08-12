@@ -1,6 +1,14 @@
 import { STORES, STATUSES } from './constants.js';
-import { clear, getAll, getByKey, put, remove } from './db.js';
+import { clear, getAll, getByKey, put } from './db.js';
 import { formatDateTime, formatTime, normalizeText, todayISO, tomorrowISO, uid } from './utils.js';
+
+function session() {
+  try { return JSON.parse(sessionStorage.getItem('ewt-session') || '{}'); } catch { return {}; }
+}
+
+function employeeUuid() {
+  return session().uuid || null;
+}
 
 function asArray(value) {
   return Array.isArray(value) ? value : [];
@@ -37,6 +45,11 @@ export function normalizeTicket(ticket = {}) {
     .filter((st) => st.title || st.done || st.completed);
   return {
     id: ticket.id,
+    employee_uuid: ticket.employee_uuid || null,
+    assigned_by: ticket.assigned_by || null,
+    _dirty: ticket._dirty || false,
+    _new: ticket._new || false,
+    _deleted: ticket._deleted || false,
     title: normalizeText(ticket.title),
     description: normalizeText(ticket.description),
     category: normalizeText(ticket.category || 'General'),
@@ -117,9 +130,11 @@ export function getTicketDisplayStatus(ticket) {
 async function recordHistory(entry) {
   await put(STORES.history, {
     id: uid('h-'),
+    employee_uuid: entry.employee_uuid || employeeUuid(),
     timestamp: Date.now(),
     date: todayISO(),
     time: formatTime(new Date()),
+    _dirty: entry._dirty !== undefined ? entry._dirty : true,
     ...entry
   });
 }
@@ -130,17 +145,23 @@ async function saveTicket(ticket, historyEntry) {
   normalized.total_working_minutes = getTicketMinutes(normalized);
   normalized.subtask_progress = getSubtaskProgress(normalized);
   normalized.updated_timestamp = Date.now();
+  normalized.employee_uuid = normalized.employee_uuid || employeeUuid();
+  normalized.assigned_by = normalized.assigned_by || employeeUuid();
+  normalized._dirty = ticket._dirty !== undefined ? ticket._dirty : true;
+  if (ticket._new !== undefined) normalized._new = ticket._new;
   await put(STORES.tickets, normalized);
   if (historyEntry) await recordHistory(historyEntry);
   return normalized;
 }
 
 export async function listTickets() {
-  return (await getAll(STORES.tickets)).map(normalizeTicket);
+  return (await getAll(STORES.tickets)).map(normalizeTicket).filter((ticket) => !ticket._deleted);
 }
 
 export async function getTicket(id) {
-  return (await getByKey(STORES.tickets, id)) ? normalizeTicket(await getByKey(STORES.tickets, id)) : null;
+  const ticket = await getByKey(STORES.tickets, id);
+  if (!ticket || ticket._deleted) return null;
+  return normalizeTicket(ticket);
 }
 
 export async function createTicket(input) {
@@ -157,6 +178,10 @@ export async function createTicket(input) {
     feedback: emptyFeedback()
   });
   ticket.id = uid();
+  ticket.employee_uuid = input.employee_uuid || employeeUuid();
+  ticket.assigned_by = input.assigned_by || employeeUuid();
+  ticket._dirty = true;
+  ticket._new = true;
   await put(STORES.tickets, ticket);
   const id = ticket.id;
   await recordHistory({
@@ -180,6 +205,8 @@ export async function updateTicket(id, changes) {
     merged.started_at = current.started_at;
   }
   merged.total_working_minutes = getTicketMinutes(merged);
+  merged._dirty = true;
+  merged._new = current._new || false;
   await put(STORES.tickets, merged);
   await recordHistory({
     action: 'ticket_updated',
@@ -213,8 +240,7 @@ export async function toggleSubtask(ticketId, subtaskId) {
 export async function deleteTicket(id) {
   const current = await getTicket(id);
   if (!current) return false;
-  // Remove using the actual stored key type
-  await remove(STORES.tickets, current.id);
+  await put(STORES.tickets, { ...current, _deleted: true, _dirty: true, _new: false, updated_timestamp: Date.now() });
   await recordHistory({
     action: 'ticket_deleted',
     ticket_id: id,
@@ -409,6 +435,10 @@ export async function duplicateForTomorrow(id) {
     updated_timestamp: Date.now()
   });
   clone.id = uid();
+  clone.employee_uuid = ticket.employee_uuid || employeeUuid();
+  clone.assigned_by = ticket.assigned_by || employeeUuid();
+  clone._dirty = true;
+  clone._new = true;
   await put(STORES.tickets, clone);
   const newId = clone.id;
   await recordHistory({
@@ -436,12 +466,12 @@ export async function clearAllTickets() {
 
 export async function replaceAllTickets(tickets = []) {
   await clear(STORES.tickets);
-  for (const ticket of tickets) await put(STORES.tickets, normalizeTicket(ticket));
+  for (const ticket of tickets) await put(STORES.tickets, { ...normalizeTicket(ticket), _dirty: false, _new: false, _deleted: false });
 }
 
 export async function replaceAllHistory(entries = []) {
   await clear(STORES.history);
-  for (const entry of entries) await put(STORES.history, { id: entry.id || uid('h-'), ...entry });
+  for (const entry of entries) await put(STORES.history, { id: entry.id || uid('h-'), ...entry, _dirty: false });
 }
 
 export async function addHistoryEntry(entry) {

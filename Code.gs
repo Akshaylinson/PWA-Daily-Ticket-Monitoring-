@@ -60,6 +60,7 @@ function dispatch(action, params, body) {
     // Journal
     case 'getJournal':      return actionGetJournal(params);
     case 'saveJournal':     return actionSaveJournal(params, body);
+    case 'deleteJournal':   return actionDeleteJournal(params, body);
     // Sticky notes
     case 'getStickyNotes':  return actionGetStickyNotes(params);
     case 'saveStickyNote':  return actionSaveStickyNote(params, body);
@@ -107,7 +108,7 @@ function actionGetTickets(params) {
 function actionCreateTicket(params, body) {
   var uuid = params.uuid || '';
   var sheet = getSheet(SHEETS.tickets);
-  var id = generateId();
+  var id = body.id || generateId();
   var now = new Date().toISOString();
   var ticket = Object.assign({
     id: id,
@@ -117,20 +118,20 @@ function actionCreateTicket(params, body) {
     description: body.description || '',
     category: body.category || 'General',
     priority: body.priority || 'Medium',
-    status: 'Planned',
+    status: body.status || 'Planned',
     planned_date: body.planned_date || todayISO(),
-    started_at: '',
-    completed_at: '',
-    archived_at: '',
-    paused_at: '',
-    total_working_minutes: 0,
-    total_working_seconds: 0,
-    sessions_json: '[]',
+    started_at: body.started_at || '',
+    completed_at: body.completed_at || '',
+    archived_at: body.archived_at || '',
+    paused_at: body.paused_at || '',
+    total_working_minutes: body.total_working_minutes || 0,
+    total_working_seconds: body.total_working_seconds || 0,
+    sessions_json: JSON.stringify(body.sessions || []),
     subtasks_json: JSON.stringify(body.subtasks || []),
-    completion_notes: '',
-    feedback_json: '{}',
-    created_timestamp: Date.now(),
-    updated_timestamp: Date.now()
+    completion_notes: body.completion_notes || '',
+    feedback_json: JSON.stringify(body.feedback || {}),
+    created_timestamp: body.created_timestamp || Date.now(),
+    updated_timestamp: body.updated_timestamp || Date.now()
   }, {});
   appendRow(sheet, ticketToRow(ticket));
   return jsonResponse({ success: true, ticket: deserializeTicket(ticket) });
@@ -199,6 +200,15 @@ function actionSaveJournal(params, body) {
 }
 
 // ── Sticky Notes ──────────────────────────────────────────────────────────────
+
+function actionDeleteJournal(params, body) {
+  var uuid = params.uuid || '';
+  var sheet = getSheet(SHEETS.journal);
+  var date = body.date || params.date || '';
+  var rowIndex = findRowIndexMulti(sheet, { employee_uuid: uuid, date: date });
+  if (rowIndex >= 0) sheet.deleteRow(rowIndex + 2);
+  return jsonResponse({ success: true });
+}
 
 function actionGetStickyNotes(params) {
   var uuid = params.uuid || '';

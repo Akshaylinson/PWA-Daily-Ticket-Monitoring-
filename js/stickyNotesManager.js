@@ -1,8 +1,16 @@
 import { STORES } from './constants.js';
-import { clear, getAll, getByKey, put, remove } from './db.js';
+import { clear, getAll, getByKey, put } from './db.js';
 import { normalizeText, todayISO, uid } from './utils.js';
 
 const NOTE_COLORS = ['mint', 'cream', 'pink', 'blue', 'lavender', 'lemon'];
+
+function session() {
+  try { return JSON.parse(sessionStorage.getItem('ewt-session') || '{}'); } catch { return {}; }
+}
+
+function employeeUuid() {
+  return session().uuid || null;
+}
 
 function normalizeStickyNote(input = {}) {
   const rawId = typeof input.id === 'string' ? input.id.trim() : input.id;
@@ -10,6 +18,9 @@ function normalizeStickyNote(input = {}) {
   const created = Number.isFinite(input.created_timestamp) ? input.created_timestamp : Date.now();
   return {
     id,
+    employee_uuid: input.employee_uuid || employeeUuid(),
+    _dirty: input._dirty || false,
+    _deleted: input._deleted || false,
     title: normalizeText(input.title || '').trim(),
     content: String(input.content || '').replace(/\r\n/g, '\n').trim(),
     color: NOTE_COLORS.includes(input.color) ? input.color : 'mint',
@@ -27,6 +38,7 @@ export function getStickyNoteColors() {
 export async function listStickyNotes() {
   return (await getAll(STORES.stickyNotes))
     .map(normalizeStickyNote)
+    .filter((note) => !note._deleted)
     .sort((a, b) => {
       const orderDelta = (a.sort_order || 0) - (b.sort_order || 0);
       if (orderDelta) return orderDelta;
@@ -38,7 +50,8 @@ export async function getStickyNote(id) {
   const normalizedId = typeof id === 'string' ? id.trim() : id;
   if (normalizedId == null || normalizedId === '') return null;
   const note = await getByKey(STORES.stickyNotes, Number.isNaN(Number(normalizedId)) ? normalizedId : Number(normalizedId));
-  return note ? normalizeStickyNote(note) : null;
+  if (!note || note._deleted) return null;
+  return normalizeStickyNote(note);
 }
 
 export async function saveStickyNote(input) {
@@ -56,6 +69,9 @@ export async function saveStickyNote(input) {
 
   normalized.updated_timestamp = Date.now();
   if (!normalized.created_timestamp) normalized.created_timestamp = normalized.updated_timestamp;
+  normalized.employee_uuid = normalized.employee_uuid || employeeUuid();
+  normalized._dirty = true;
+  normalized._deleted = false;
   await put(STORES.stickyNotes, normalized);
   return normalized;
 }
@@ -63,13 +79,21 @@ export async function saveStickyNote(input) {
 export async function deleteStickyNote(id) {
   const normalizedId = typeof id === 'string' ? id.trim() : id;
   if (normalizedId == null || normalizedId === '') return false;
-  await remove(STORES.stickyNotes, Number.isNaN(Number(normalizedId)) ? normalizedId : Number(normalizedId));
+  const key = Number.isNaN(Number(normalizedId)) ? normalizedId : Number(normalizedId);
+  const existing = await getByKey(STORES.stickyNotes, key);
+  if (!existing) return false;
+  await put(STORES.stickyNotes, {
+    ...normalizeStickyNote(existing),
+    _dirty: true,
+    _deleted: true,
+    updated_timestamp: Date.now()
+  });
   return true;
 }
 
 export async function replaceAllStickyNotes(notes = []) {
   await clear(STORES.stickyNotes);
   for (const note of notes) {
-    await put(STORES.stickyNotes, normalizeStickyNote(note));
+    await put(STORES.stickyNotes, { ...normalizeStickyNote(note), _dirty: false, _deleted: false });
   }
 }

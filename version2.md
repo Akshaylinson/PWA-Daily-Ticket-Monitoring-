@@ -186,7 +186,3 @@ admin.html     — admin panel, same design, separate nav, team management
 Copy
 
 Insert at cursor
-
-
-
-

@@ -42,6 +42,7 @@ export const apiAddHistory      = (entry)   => apiPost('addHistory', entry);
 // Journal
 export const apiGetJournal      = ()        => apiGet('getJournal');
 export const apiSaveJournal     = (entry)   => apiPost('saveJournal', entry);
+export const apiDeleteJournal   = (data)    => apiPost('deleteJournal', data);
 
 // Sticky notes
 export const apiGetStickyNotes  = ()        => apiGet('getStickyNotes');

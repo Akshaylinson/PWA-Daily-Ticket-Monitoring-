@@ -107,5 +107,5 @@ export async function upsertSettings(map) {
 }
 
 export const getPresenceEntries = () => getAll(STORES.presence);
-export const upsertPresence = (date = todayISO(), timestamp = Date.now()) =>
-  put(STORES.presence, { date, timestamp });
+export const upsertPresence = (date = todayISO(), timestamp = Date.now(), dirty = false) =>
+  put(STORES.presence, { date, timestamp, _dirty: dirty });
