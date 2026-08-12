@@ -221,18 +221,18 @@ async function loadData() {
 
   try {
     const [tickets, history, journal, notes, settings] = await Promise.all([
-      syncGetTickets(),
-      syncGetHistory(),
-      syncGetJournal(),
-      syncGetStickyNotes(),
-      syncGetSettings()
+      syncGetTickets().catch(() => []),
+      syncGetHistory().catch(() => []),
+      syncGetJournal().catch(() => []),
+      syncGetStickyNotes().catch(() => []),
+      syncGetSettings().catch(() => ({}))
     ]);
     state.tickets = tickets.map(normalizeTicket);
     state.history = history;
     state.journalEntries = journal;
     state.stickyNotes = notes;
     state.settings = { ...DEFAULT_SETTINGS, ...settings };
-    await syncUpsertPresence(todayISO());
+    await syncUpsertPresence(todayISO()).catch(() => {});
     state.presence = [{ date: todayISO(), timestamp: Date.now() }];
   } catch {
     // Fallback to IndexedDB cache if offline
@@ -2295,7 +2295,6 @@ function bindGlobalEvents() {
 }
 
 async function init() {
-  await loadData();
   updateAuthStateFromSession();
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./service-worker.js').catch(() => {});
@@ -2303,6 +2302,8 @@ async function init() {
   bindGlobalEvents();
   renderApp();
   state.bootstrapped = true;
+  await loadData();
+  renderApp();
 
   // 60-second auto-refresh for new admin assignments
   if (state.authenticated) {
@@ -2332,5 +2333,6 @@ async function init() {
 }
 
 init().catch((error) => {
-  root.innerHTML = `<div class="min-h-screen grid place-items-center p-8 text-center"><div class="glass-strong rounded-[2rem] p-8 max-w-xl"><h1 class="text-2xl font-semibold text-ink-900">Application failed to load</h1><p class="mt-3 text-sm text-ink-600">${escapeHtml(error.message || 'Unexpected error')}</p></div></div>`;
+  console.error('App init error:', error);
+  if (root) root.innerHTML = `<div class="min-h-screen grid place-items-center p-8 text-center"><div class="glass-strong rounded-[2rem] p-8 max-w-xl"><h1 class="text-2xl font-semibold text-ink-900">Application failed to load</h1><p class="mt-3 text-sm text-ink-600">${escapeHtml(error.message || 'Unexpected error')}</p></div></div>`;
 });

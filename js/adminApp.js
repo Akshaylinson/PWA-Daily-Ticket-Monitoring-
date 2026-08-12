@@ -1,8 +1,11 @@
 import { ADMIN_ROUTES, renderAdminShell, renderEmployeeTable, renderEmployeeModal, renderAssignModal, renderAllTicketsTable, renderTeamKPIs, renderWorkloadChart } from './adminUi.js';
 import { renderModal, renderToast, statusPill } from './ui.js';
-import { apiGetEmployees, apiCreateEmployee, apiUpdateEmployee, apiAssignTicket, apiGetAllTickets, apiGetTeamAnalytics } from './api.js';
 import { escapeHtml, normalizeText, todayISO, tomorrowISO } from './utils.js';
-import { setSyncRefreshCallback, startAutoRefresh } from './sync.js';
+import {
+  setSyncRefreshCallback, startAutoRefresh,
+  syncGetEmployees, syncCreateEmployee, syncUpdateEmployee,
+  syncGetAllTickets, syncAssignTicket, syncGetTeamAnalytics
+} from './sync.js';
 
 const root = document.getElementById('app');
 
@@ -51,14 +54,14 @@ function closeModal() {
 }
 
 async function loadData() {
-  const [empRes, ticketRes, analyticsRes] = await Promise.all([
-    apiGetEmployees().catch(() => ({})),
-    apiGetAllTickets().catch(() => ({})),
-    apiGetTeamAnalytics().catch(() => ({}))
+  const [employees, tickets, analytics] = await Promise.all([
+    syncGetEmployees().catch(() => []),
+    syncGetAllTickets().catch(() => []),
+    syncGetTeamAnalytics().catch(() => ({}))
   ]);
-  state.employees = empRes.employees || [];
-  state.tickets   = ticketRes.tickets || [];
-  state.analytics = analyticsRes.analytics || {};
+  state.employees = employees;
+  state.tickets   = tickets;
+  state.analytics = analytics;
 }
 
 // ── Pages ─────────────────────────────────────────────────────────────────────
@@ -237,7 +240,7 @@ function handleClick(event) {
       role: fd.get('role') || 'employee'
     };
     if (!payload.employee_name || !payload.username) { toast('Name and username are required.', 'warning'); return; }
-    const apiCall = empUuid ? apiUpdateEmployee({ ...payload, uuid: empUuid }) : apiCreateEmployee(payload);
+    const apiCall = empUuid ? syncUpdateEmployee({ ...payload, uuid: empUuid }) : syncCreateEmployee(payload);
     apiCall
       .then(() => { closeModal(); reloadAndRender(empUuid ? 'Employee updated.' : 'Employee created.', 'success'); })
       .catch(err => toast(err.message || 'Failed to save employee.', 'danger'));
@@ -264,7 +267,7 @@ function handleClick(event) {
       assigned_by: state.session?.uuid
     };
     if (!payload.employee_uuid || !payload.title) { toast('Employee and title are required.', 'warning'); return; }
-    apiAssignTicket(payload)
+    syncAssignTicket(payload)
       .then(() => reloadAndRender('Ticket assigned.', 'success'))
       .catch(err => toast(err.message || 'Failed to assign ticket.', 'danger'));
     return;
@@ -284,7 +287,7 @@ function handleInput(event) {
 function bindEvents() {
   document.addEventListener('click', handleClick);
   document.addEventListener('input', handleInput);
-  window.addEventListener('hashchange', () => reloadAndRender());
+  window.addEventListener('hashchange', () => renderApp());
 }
 
 async function init() {
@@ -300,11 +303,8 @@ async function init() {
   await loadData();
   renderApp();
 
-  setSyncRefreshCallback(async () => {
-    await loadData();
-    renderApp();
-  });
-  startAutoRefresh(60000);
+  setSyncRefreshCallback(async () => { await loadData(); renderApp(); });
+  startAutoRefresh(15000);
 }
 
 init().catch(err => {
