@@ -64,6 +64,16 @@
 <body class="min-h-screen bg-ink-50 text-ink-900">
   <div id="app"></div>
 
+  <script>
+    // Session guard — redirect to login if no session, or to admin if role is admin
+    (function() {
+      try {
+        var s = JSON.parse(sessionStorage.getItem('ewt-session') || 'null');
+        if (!s || !s.uuid) { location.replace('./login.html'); }
+        else if (s.role === 'admin') { location.replace('./admin.html'); }
+      } catch(e) { location.replace('./login.html'); }
+    })();
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip"></script>
   <script src="https://unpkg.com/lucide@latest"></script>

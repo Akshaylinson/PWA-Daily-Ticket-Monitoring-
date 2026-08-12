@@ -56,12 +56,12 @@ export function renderSidebar(activeRoute, user) {
           </div>
         </div>
         <div class="mt-auto px-1 pb-1 pt-3 shrink-0">
-          <div class="rounded-xl border border-emerald-100 bg-emerald-50/70 px-3 py-2.5">
+          <div class="rounded-xl border border-teal-100 bg-teal-50/70 px-3 py-2.5">
             <div class="mb-1 flex items-center gap-2">
-              <span class="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span class="text-xs font-semibold text-emerald-700">Offline ready</span>
+              <span class="h-1.5 w-1.5 rounded-full bg-teal-500 animate-pulse"></span>
+              <span class="text-xs font-semibold text-teal-700">Synced</span>
             </div>
-            <p class="text-[0.70rem] leading-relaxed text-emerald-700/75">All data stays on this device. Export a ZIP backup anytime.</p>
+            <p class="text-[0.70rem] leading-relaxed text-teal-700/75">Data syncs to Google Sheets. Export a ZIP backup anytime.</p>
           </div>
         </div>
       </nav>

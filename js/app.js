@@ -1,4 +1,5 @@
 import { APP_NAME, CATEGORIES, DEFAULT_SETTINGS, PRIORITIES, ROUTES, STATUSES, STORES } from './constants.js';
+import { syncGetTickets, syncCreateTicket, syncUpdateTicket, syncDeleteTicket, syncGetHistory, syncAddHistory, syncGetJournal, syncSaveJournal, syncGetStickyNotes, syncSaveStickyNote, syncDeleteStickyNote, syncGetSettings, syncSaveSettings, syncUpsertPresence, setSyncRefreshCallback, startAutoRefresh } from './sync.js';
 import { mountWidget, destroyWidget, refreshWidget } from './widget.js';
 import { openDB, getAll, getSettingsMap, put, clear, upsertSettings, getPresenceEntries, upsertPresence } from './db.js';
 import {
@@ -82,6 +83,7 @@ const root = document.getElementById('app');
 const state = {
   authenticated: false,
   profile: null,
+  session: null, // { uuid, role, employee_name }
   settings: { ...DEFAULT_SETTINGS },
   tickets: [],
   history: [],
@@ -206,30 +208,44 @@ function filterHistory(list, filters) {
     });
 }
 
+function getSession() {
+  try { return JSON.parse(sessionStorage.getItem('ewt-session') || 'null'); } catch { return null; }
+}
+
 async function loadData() {
-  await openDB();
-  const settingsMap = await getSettingsMap();
-  state.settings = { ...DEFAULT_SETTINGS, ...settingsMap };
-  if (!Object.keys(settingsMap).length) {
-    await upsertSettings(DEFAULT_SETTINGS);
-  }
-  const profiles = await getAll(STORES.profile);
-  if (!profiles[0]) {
-    state.profile = await saveProfile({ employee_name: 'Demo Employee', username: 'admin' }, 'admin123');
-  } else {
-    state.profile = { ...profiles[0] };
-  }
-  state.tickets = await listTickets();
-  state.history = await getHistoryEntries();
-  state.journalEntries = await listJournalEntries();
-  state.stickyNotes = await listStickyNotes();
-  state.presence = await getPresenceEntries();
-  const sessionAuth = sessionStorage.getItem('employee-work-tracker-auth') === '1';
-  state.authenticated = Boolean(sessionAuth && state.profile);
-  if (state.authenticated) {
-    await upsertPresence(todayISO());
+  const sess = getSession();
+  if (!sess || !sess.uuid) { state.authenticated = false; return; }
+  state.session = sess;
+  state.profile = { id: 1, employee_name: sess.employee_name, username: sess.uuid, uuid: sess.uuid, role: sess.role };
+  state.authenticated = true;
+
+  try {
+    const [tickets, history, journal, notes, settings] = await Promise.all([
+      syncGetTickets(),
+      syncGetHistory(),
+      syncGetJournal(),
+      syncGetStickyNotes(),
+      syncGetSettings()
+    ]);
+    state.tickets = tickets.map(normalizeTicket);
+    state.history = history;
+    state.journalEntries = journal;
+    state.stickyNotes = notes;
+    state.settings = { ...DEFAULT_SETTINGS, ...settings };
+    await syncUpsertPresence(todayISO());
+    state.presence = [{ date: todayISO(), timestamp: Date.now() }];
+  } catch {
+    // Fallback to IndexedDB cache if offline
+    await openDB();
+    const settingsMap = await getSettingsMap();
+    state.settings = { ...DEFAULT_SETTINGS, ...settingsMap };
+    state.tickets = await listTickets();
+    state.history = await getHistoryEntries();
+    state.journalEntries = await listJournalEntries();
+    state.stickyNotes = await listStickyNotes();
     state.presence = await getPresenceEntries();
   }
+
   if (state.settings.autoRescheduleOverdue) {
     const today = todayISO();
     const overdue = state.tickets.filter((ticket) =>
@@ -239,33 +255,11 @@ async function loadData() {
     for (const ticket of overdue) {
       await updateTicket(ticket.id, { planned_date: today });
     }
-    if (overdue.length) state.tickets = await listTickets();
+    if (overdue.length) state.tickets = (await syncGetTickets()).map(normalizeTicket);
   }
   state.analytics = buildAnalytics(state.tickets, state.settings, state.presence);
 }
 
-async function saveProfile(profile, passwordPlain = null) {
-  const next = {
-    id: profile.id || 1,
-    employee_name: normalizeText(profile.employee_name),
-    username: normalizeText(profile.username),
-    password_salt: profile.password_salt || randomSalt(),
-    password_hash: profile.password_hash || ''
-  };
-  if (passwordPlain) {
-    next.password_salt = profile.password_salt || randomSalt();
-    next.password_hash = await hashPassword(passwordPlain, next.password_salt);
-  }
-  await put(STORES.profile, next);
-  state.profile = next;
-  return next;
-}
-
-async function verifyCredentials(username, password) {
-  if (!state.profile) return false;
-  const hashed = await hashPassword(password, state.profile.password_salt);
-  return normalizeText(username).toLowerCase() === normalizeText(state.profile.username).toLowerCase() && hashed === state.profile.password_hash;
-}
 
 function toast(message, type = 'info') {
   const container = document.getElementById('toast-root');
@@ -303,10 +297,8 @@ function renderShell(content, subtitle = '') {
   window.lucide?.createIcons?.();
 }
 
-function renderAuth(error = '', values = {}) {
-  const mode = state.profile ? 'login' : 'setup';
-  root.innerHTML = renderAuthScreen({ mode, error, values });
-  window.lucide?.createIcons?.();
+function renderAuth() {
+  location.replace('./login.html');
 }
 
 function workingTicket() {
@@ -550,6 +542,7 @@ function ticketRow(ticket) {
         <div class="flex items-center gap-2 flex-wrap">
           <button data-action="view-ticket" data-id="${ticket.id}" class="text-left font-semibold text-ink-900 hover:text-teal-700">${escapeHtml(ticket.title)}</button>
           ${isOverdue(ticket) ? overdueBadge() : ''}
+          ${ticket.assigned_by && ticket.assigned_by !== state.session?.uuid ? `<span class="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wide text-teal-700">Assigned</span>` : ''}
         </div>
         <div class="mt-1 text-xs text-ink-500">${escapeHtml(ticket.description || 'No description yet')}</div>
         ${progress ? `
@@ -1725,6 +1718,8 @@ function renderApp() {
     destroyWidget();
     return;
   }
+  // Show sync status in header (replace offline-ready indicator)
+  // handled in ui.js renderSidebar
 
   state.route = currentRoute();
   state.analytics = buildAnalytics(state.tickets, state.settings, state.presence);
@@ -1743,61 +1738,7 @@ async function reloadAndRender({ toastMessage = '', toastType = 'info' } = {}) {
   }
 }
 
-async function handleAuthSubmit(event) {
-  event.preventDefault();
-  const form = event.target;
-  const data = new FormData(form);
-  const username = normalizeText(data.get('username'));
-  const password = String(data.get('password') || '');
-
-  if (!state.profile) {
-    const employeeName = normalizeText(data.get('employee_name'));
-    const confirmPassword = String(data.get('confirm_password') || '');
-    if (!employeeName || !username || !password) {
-      renderAuth('Please fill in every field.', {
-        employee_name: employeeName,
-        username
-      });
-      return;
-    }
-    if (password !== confirmPassword) {
-      renderAuth('Passwords do not match.', {
-        employee_name: employeeName,
-        username
-      });
-      return;
-    }
-    await saveProfile({ employee_name: employeeName, username }, password);
-    sessionStorage.setItem('employee-work-tracker-auth', '1');
-    state.authenticated = true;
-    await addHistoryEntry({
-      action: 'profile_created',
-      ticket_id: null,
-      ticket_title: 'Profile',
-      status: 'Info',
-      details: `Created local employee profile for ${employeeName}.`
-    });
-    await reloadAndRender({ toastMessage: 'Profile created successfully.', toastType: 'success' });
-    return;
-  }
-
-  const valid = await verifyCredentials(username, password);
-  if (!valid) {
-    renderAuth('Invalid username or password.', { username });
-    return;
-  }
-
-  sessionStorage.setItem('employee-work-tracker-auth', '1');
-  state.authenticated = true;
-  await addHistoryEntry({
-    action: 'login',
-    ticket_id: null,
-    ticket_title: 'Session',
-    status: 'Info',
-    details: `Employee ${state.profile.employee_name} signed in.`
-  });
-  await reloadAndRender({ toastMessage: 'Signed in successfully.', toastType: 'success' });
-}
+// Auth is handled by login.html — no local auth submit needed
 
 async function handleTicketSave(event) {
   event.preventDefault();
@@ -1821,9 +1762,11 @@ async function handleTicketSave(event) {
 
   if (mode === 'edit' && ticketId) {
     await updateTicket(ticketId, payload);
+    await syncUpdateTicket({ ...payload, id: ticketId, employee_uuid: state.session?.uuid });
     toast('Ticket updated.', 'success');
   } else {
-    await createTicket(payload);
+    const ticket = await createTicket(payload);
+    await syncCreateTicket({ ...ticket, employee_uuid: state.session?.uuid, assigned_by: state.session?.uuid });
     toast('Ticket created.', 'success');
   }
 
@@ -1927,7 +1870,16 @@ async function handleProfileSave(event) {
     toast('Passwords do not match.', 'warning');
     return;
   }
-  await saveProfile({ ...(state.profile || {}), employee_name: employeeName, username }, password || null);
+  // Update local profile display name
+  const sess = getSession();
+  if (sess) {
+    sess.employee_name = employeeName;
+    sessionStorage.setItem('ewt-session', JSON.stringify(sess));
+    state.session = sess;
+    state.profile = { ...state.profile, employee_name: employeeName };
+  }
+  // Sync settings with new name
+  await syncSaveSettings({ ...state.settings, employee_name: employeeName });
   toast('Profile saved.', 'success');
   await reloadAndRender();
 }
@@ -1944,7 +1896,7 @@ async function handleSettingsSave(event) {
     autoArchiveCompleted: data.get('autoArchiveCompleted') === 'on',
     autoRescheduleOverdue: data.get('autoRescheduleOverdue') === 'on'
   };
-  await upsertSettings(nextSettings);
+  await syncSaveSettings(nextSettings);
   state.settings = nextSettings;
   toast('Preferences saved.', 'success');
   await reloadAndRender();
@@ -2067,6 +2019,7 @@ async function processAction(action, id) {
         return;
       }
       await deleteTicket(ticketId);
+      await syncDeleteTicket(ticketId);
       toast('Ticket deleted.', 'success');
       break;
     default:
@@ -2137,10 +2090,9 @@ function handleClick(event) {
     return;
   }
   if (action === 'logout') {
-    sessionStorage.removeItem('employee-work-tracker-auth');
+    sessionStorage.removeItem('ewt-session');
     state.authenticated = false;
-    renderAuth();
-    toast('Signed out.', 'info');
+    location.replace('./login.html');
     return;
   }
   if (action === 'save-ticket') {
@@ -2320,8 +2272,9 @@ function handleSubmit(event) {
 }
 
 function updateAuthStateFromSession() {
-  const sessionAuth = sessionStorage.getItem('employee-work-tracker-auth') === '1';
-  state.authenticated = Boolean(sessionAuth && state.profile);
+  const sess = getSession();
+  state.authenticated = Boolean(sess && sess.uuid);
+  if (sess) state.session = sess;
 }
 
 function bindGlobalEvents() {
@@ -2344,15 +2297,21 @@ function bindGlobalEvents() {
 async function init() {
   await loadData();
   updateAuthStateFromSession();
-  if (!state.profile) {
-    state.authenticated = false;
-  }
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./service-worker.js').catch(() => {});
   }
   bindGlobalEvents();
   renderApp();
   state.bootstrapped = true;
+
+  // 60-second auto-refresh for new admin assignments
+  if (state.authenticated) {
+    setSyncRefreshCallback(async () => {
+      await loadData();
+      renderApp();
+    });
+    startAutoRefresh(60000);
+  }
 
   // Clear-day celebration toast - fires once per day across sessions
   if (state.authenticated) {

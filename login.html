@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#f8fafc" />
+  <title>Sign In — Employee Work Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'Segoe UI', 'system-ui', 'sans-serif'] },
+          colors: {
+            ink: { 50:'#f8fafc',100:'#f1f5f9',200:'#e2e8f0',300:'#cbd5e1',400:'#94a3b8',500:'#64748b',600:'#475569',700:'#334155',800:'#1e293b',900:'#0f172a' },
+            teal: { 50:'#f0fdfa',100:'#ccfbf1',200:'#99f6e4',300:'#5eead4',400:'#2dd4bf',500:'#14b8a6',600:'#0d9488',700:'#0f766e',800:'#115e59',900:'#134e4a' }
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="./assets/css/styles.css" />
+</head>
+<body class="min-h-screen bg-ink-50 text-ink-900">
+  <div id="app"></div>
+  <div id="toast-root" class="fixed bottom-5 right-5 z-[80] flex flex-col gap-2"></div>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script type="module">
+    import { API_URL, API_SECRET } from './js/constants.js';
+
+    const root = document.getElementById('app');
+
+    function toast(message, type = 'info') {
+      const styles = { info:'border-sky-200 bg-sky-50 text-sky-800', success:'border-emerald-200 bg-emerald-50 text-emerald-800', warning:'border-amber-200 bg-amber-50 text-amber-800', danger:'border-rose-200 bg-rose-50 text-rose-800' };
+      const icons = { info:'info', success:'check-circle', warning:'alert-triangle', danger:'x-circle' };
+      const container = document.getElementById('toast-root');
+      const node = document.createElement('div');
+      node.innerHTML = `<div class="toast flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-medium ${styles[type] || styles.info}"><i data-lucide="${icons[type]||'info'}" class="h-4 w-4 flex-shrink-0"></i>${message}</div>`;
+      container.appendChild(node.firstElementChild);
+      window.lucide?.createIcons?.();
+      setTimeout(() => node.firstElementChild?.remove(), 3200);
+    }
+
+    function render(error = '', loading = false) {
+      root.innerHTML = `
+        <div class="min-h-screen overlay flex items-center justify-center px-4 py-10">
+          <div class="w-full max-w-5xl grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
+            <div class="glass-strong rounded-3xl p-8 md:p-10 overflow-hidden relative">
+              <div class="absolute inset-0 soft-grid opacity-60"></div>
+              <div class="relative">
+                <div class="inline-flex items-center gap-2 rounded-full border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-bold uppercase tracking-widest text-teal-700">
+                  <span class="h-1.5 w-1.5 rounded-full bg-teal-500"></span>
+                  Multi-user · Cloud sync
+                </div>
+                <h1 class="mt-6 text-4xl md:text-5xl font-bold leading-tight text-ink-900 tracking-tight">Employee<br/>Work Tracker</h1>
+                <p class="mt-4 max-w-md text-base text-ink-500 leading-relaxed">Plan tomorrow's work, track sessions with precision, and sync your team's progress in real time.</p>
+                <div class="divider my-7"></div>
+                <div class="grid gap-3 sm:grid-cols-3">
+                  ${[['layout-dashboard','Tickets','Create, start, pause, and complete work tickets'],['users','Team','Admin assigns tickets across the team'],['cloud','Sync','All data synced to Google Sheets']].map(([icon,title,body])=>`
+                    <div class="rounded-2xl border border-white/80 bg-white/60 p-4 shadow-card">
+                      <div class="flex items-center gap-2 mb-2">
+                        <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-50 text-teal-600"><i data-lucide="${icon}" class="h-3.5 w-3.5"></i></span>
+                        <span class="font-semibold text-sm text-ink-900">${title}</span>
+                      </div>
+                      <p class="text-xs text-ink-500 leading-relaxed">${body}</p>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+            <div class="glass-strong rounded-3xl p-6 md:p-8">
+              <div class="mb-6">
+                <div class="section-label">Secure login</div>
+                <h2 class="mt-1.5 text-2xl font-bold text-ink-900">Welcome back</h2>
+                <p class="mt-1 text-sm text-ink-500">Sign in with your team credentials.</p>
+              </div>
+              ${error ? `<div class="mb-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"><i data-lucide="alert-circle" class="h-4 w-4 flex-shrink-0"></i>${error}</div>` : ''}
+              <form id="login-form" class="space-y-4">
+                <div>
+                  <label class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ink-500">Username</label>
+                  <input class="control w-full px-3.5 py-2.5" name="username" placeholder="your.username" required autocomplete="username" />
+                </div>
+                <div>
+                  <label class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ink-500">Password</label>
+                  <input class="control w-full px-3.5 py-2.5" name="password" type="password" placeholder="••••••••" required autocomplete="current-password" />
+                </div>
+                <button class="mt-2 w-full rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-soft shadow-teal-600/20 transition hover:bg-teal-700 active:scale-[0.99] disabled:opacity-60" type="submit" ${loading ? 'disabled' : ''}>
+                  ${loading ? 'Signing in…' : 'Sign in'}
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      `;
+      window.lucide?.createIcons?.();
+      document.getElementById('login-form')?.addEventListener('submit', handleLogin);
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const username = fd.get('username').trim();
+      const password = fd.get('password');
+      render('', true);
+      try {
+        const url = `${API_URL}?action=login&secret=${encodeURIComponent(API_SECRET)}&username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`;
+        const res = await fetch(url, { redirect: 'follow' });
+        const text = await res.text();
+        const json = JSON.parse(text);
+        if (!json.success) { render(json.error || 'Invalid username or password.'); return; }
+        sessionStorage.setItem('ewt-session', JSON.stringify({ uuid: json.uuid, role: json.role, employee_name: json.employee_name }));
+        if (json.role === 'admin') {
+          location.href = './admin.html';
+        } else {
+          location.href = './index.html';
+        }
+      } catch(err) {
+        render('Unable to reach the server. Check your connection.');
+        console.error(err);
+      }
+    }
+
+    // Already logged in?
+    const session = sessionStorage.getItem('ewt-session');
+    if (session) {
+      try {
+        const s = JSON.parse(session);
+        if (s?.role === 'admin') { location.href = './admin.html'; }
+        else if (s?.uuid) { location.href = './index.html'; }
+        else render();
+      } catch { render(); }
+    } else {
+      render();
+    }
+  </script>
+</body>
+</html>

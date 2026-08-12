@@ -1,0 +1,307 @@
+import { escapeHtml, formatDate, formatMinutes } from './utils.js';
+import { PRIORITIES, CATEGORIES } from './constants.js';
+import { statusPill } from './ui.js';
+
+export const ADMIN_ROUTES = [
+  { key: 'dashboard',  label: 'Dashboard',   icon: 'layout-dashboard' },
+  { key: 'employees',  label: 'Employees',   icon: 'users' },
+  { key: 'assign',     label: 'Assign Ticket', icon: 'ticket-plus' },
+  { key: 'all-tickets',label: 'All Tickets', icon: 'list' },
+  { key: 'analytics',  label: 'Analytics',   icon: 'chart-column' },
+  { key: 'settings',   label: 'Settings',    icon: 'settings' }
+];
+
+export function renderAdminShell({ activeRoute, content, user, subtitle = '' }) {
+  return `
+    <div class="min-h-screen">
+      <div class="mx-auto max-w-[1760px] px-4 py-4 md:px-6 md:py-5">
+        <div class="grid gap-4 lg:grid-cols-[256px_minmax(0,1fr)]">
+          ${renderAdminSidebar(activeRoute, user)}
+          <main class="min-w-0 flex flex-col gap-4">
+            <header class="glass-strong rounded-2xl px-5 py-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div class="header-accent mb-2"></div>
+                <div class="section-label">${escapeHtml(ADMIN_ROUTES.find(r => r.key === activeRoute)?.label || activeRoute)}</div>
+                <h1 class="mt-1 text-xl font-bold tracking-tight text-ink-900">${escapeHtml(subtitle)}</h1>
+              </div>
+              <div class="flex flex-shrink-0 items-center gap-2">
+                <div class="flex items-center gap-2 rounded-xl border border-amber-100 bg-amber-50/80 px-3 py-2">
+                  <span class="flex h-6 w-6 items-center justify-center rounded-full bg-amber-100 text-xs font-bold text-amber-700">${escapeHtml((user?.employee_name || 'A')[0].toUpperCase())}</span>
+                  <span class="text-xs font-semibold text-ink-700">${escapeHtml(user?.employee_name || 'Admin')}</span>
+                  <span class="rounded-full bg-amber-100 px-1.5 py-0.5 text-[0.6rem] font-bold uppercase tracking-wide text-amber-700">Admin</span>
+                </div>
+                <button data-action="logout" class="control px-3 py-2 text-xs font-semibold text-ink-500 hover:text-rose-600 hover:border-rose-200">Sign out</button>
+              </div>
+            </header>
+            <section id="page-content" class="fade-in">${content}</section>
+          </main>
+        </div>
+      </div>
+      <div id="modal-root"></div>
+      <div id="toast-root" class="fixed bottom-5 right-5 z-[80] flex flex-col gap-2"></div>
+    </div>
+  `;
+}
+
+function renderAdminSidebar(activeRoute, user) {
+  return `
+    <aside class="flex h-[calc(100vh-2rem)] flex-col gap-3 md:sticky md:top-4 md:self-start overflow-hidden">
+      <div class="glass-strong rounded-2xl p-4">
+        <div class="flex items-center gap-3">
+          <div class="brand-icon h-10 w-10 flex-shrink-0 grid place-items-center rounded-xl text-white" style="box-shadow:0 4px 12px rgba(15,118,110,0.22)">
+            <i data-lucide="shield" class="h-5 w-5"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="text-[0.65rem] font-bold uppercase tracking-[0.24em] text-amber-700">Admin Panel</div>
+            <div class="mt-0.5 truncate text-sm font-semibold text-ink-900">${escapeHtml(user?.employee_name || 'Admin')}</div>
+          </div>
+        </div>
+      </div>
+      <nav class="glass-strong flex min-h-0 flex-1 flex-col gap-1 rounded-2xl p-2">
+        <div class="section-label px-3 pb-2 pt-2 shrink-0">Admin Menu</div>
+        <div class="min-h-0 flex-1 overflow-y-auto scrollbar-thin px-1 pb-2">
+          <div class="flex flex-col gap-1">
+            ${ADMIN_ROUTES.map((route) => `
+              <a href="#${route.key}" class="sidebar-link ${route.key === activeRoute ? 'active' : ''} flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-ink-600">
+                <span class="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg ${route.key === activeRoute ? 'nav-icon-active text-white' : 'bg-ink-100/80 text-ink-400'}">
+                  <i data-lucide="${route.icon}" class="h-3.5 w-3.5"></i>
+                </span>
+                <span class="${route.key === activeRoute ? 'text-teal-700' : ''}">${escapeHtml(route.label)}</span>
+              </a>
+            `).join('')}
+          </div>
+        </div>
+        <div class="mt-auto px-1 pb-1 pt-3 shrink-0">
+          <div class="rounded-xl border border-amber-100 bg-amber-50/70 px-3 py-2.5">
+            <div class="mb-1 flex items-center gap-2">
+              <span class="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+              <span class="text-xs font-semibold text-amber-700">Admin mode</span>
+            </div>
+            <p class="text-[0.70rem] leading-relaxed text-amber-700/75">Full team visibility. Assign tickets and manage employees.</p>
+          </div>
+        </div>
+      </nav>
+    </aside>
+  `;
+}
+
+export function renderEmployeeTable(employees, onAction) {
+  if (!employees.length) {
+    return `<div class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-ink-200 bg-ink-50/50 px-6 py-12 text-center">
+      <h3 class="text-sm font-semibold text-ink-800">No employees yet</h3>
+      <p class="mt-1 text-xs text-ink-400">Create the first employee account.</p>
+    </div>`;
+  }
+  return `
+    <div class="overflow-auto rounded-xl border border-ink-100 bg-white/95 scrollbar-thin">
+      <table class="min-w-full divide-y divide-ink-100/80 text-sm">
+        <thead class="table-head">
+          <tr class="text-left text-xs uppercase tracking-[0.2em] text-ink-500">
+            <th class="px-4 py-4">Name</th>
+            <th class="px-4 py-4">Username</th>
+            <th class="px-4 py-4">Role</th>
+            <th class="px-4 py-4">Created</th>
+            <th class="px-4 py-4">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${employees.map((emp) => `
+            <tr class="border-t border-ink-200/80 align-top">
+              <td class="px-4 py-4 font-semibold text-ink-900">${escapeHtml(emp.employee_name)}</td>
+              <td class="px-4 py-4 text-ink-600">${escapeHtml(emp.username)}</td>
+              <td class="px-4 py-4">
+                <span class="rounded-full px-2 py-0.5 text-xs font-bold uppercase ${emp.role === 'admin' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-teal-50 text-teal-700 border border-teal-200'}">${escapeHtml(emp.role)}</span>
+              </td>
+              <td class="px-4 py-4 text-ink-500">${escapeHtml(formatDate(emp.created_at))}</td>
+              <td class="px-4 py-4">
+                <div class="flex flex-wrap gap-2">
+                  <button data-action="edit-employee" data-uuid="${escapeHtml(emp.uuid)}" class="control px-3 py-2 text-xs font-semibold">Edit</button>
+                  <button data-action="assign-to-employee" data-uuid="${escapeHtml(emp.uuid)}" data-name="${escapeHtml(emp.employee_name)}" class="rounded-2xl bg-teal-600 px-3 py-2 text-xs font-semibold text-white">Assign Ticket</button>
+                </div>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+export function renderEmployeeModal(employee = null) {
+  const v = employee || {};
+  const isEdit = Boolean(employee);
+  return `
+    <form id="employee-form" data-uuid="${escapeHtml(v.uuid || '')}" class="space-y-4">
+      <div>
+        <label class="mb-2 block text-sm font-semibold text-ink-700">Employee Name</label>
+        <input name="employee_name" class="control w-full px-4 py-3" value="${escapeHtml(v.employee_name || '')}" required />
+      </div>
+      <div>
+        <label class="mb-2 block text-sm font-semibold text-ink-700">Username</label>
+        <input name="username" class="control w-full px-4 py-3" value="${escapeHtml(v.username || '')}" required />
+      </div>
+      ${!isEdit ? `
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-ink-700">Password</label>
+          <input name="password" type="password" class="control w-full px-4 py-3" required />
+        </div>
+      ` : `
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-ink-700">New Password <span class="text-ink-400 font-normal">(leave blank to keep)</span></label>
+          <input name="password" type="password" class="control w-full px-4 py-3" placeholder="Leave blank to keep" />
+        </div>
+      `}
+      <div>
+        <label class="mb-2 block text-sm font-semibold text-ink-700">Role</label>
+        <select name="role" class="control w-full px-4 py-3">
+          <option value="employee" ${(v.role || 'employee') === 'employee' ? 'selected' : ''}>Employee</option>
+          <option value="admin" ${v.role === 'admin' ? 'selected' : ''}>Admin</option>
+        </select>
+      </div>
+    </form>
+  `;
+}
+
+export function renderAssignModal(employees = [], preselectedUuid = '') {
+  return `
+    <form id="assign-form" class="space-y-4">
+      <div>
+        <label class="mb-2 block text-sm font-semibold text-ink-700">Assign To</label>
+        <select name="employee_uuid" class="control w-full px-4 py-3" required>
+          <option value="">Select employee…</option>
+          ${employees.filter(e => e.role !== 'admin').map((emp) => `
+            <option value="${escapeHtml(emp.uuid)}" ${emp.uuid === preselectedUuid ? 'selected' : ''}>${escapeHtml(emp.employee_name)} (${escapeHtml(emp.username)})</option>
+          `).join('')}
+        </select>
+      </div>
+      <div>
+        <label class="mb-2 block text-sm font-semibold text-ink-700">Title</label>
+        <input name="title" class="control w-full px-4 py-3" required />
+      </div>
+      <div>
+        <label class="mb-2 block text-sm font-semibold text-ink-700">Description</label>
+        <textarea name="description" class="control min-h-24 w-full px-4 py-3"></textarea>
+      </div>
+      <div class="grid gap-4 md:grid-cols-3">
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-ink-700">Category</label>
+          <select name="category" class="control w-full px-4 py-3">
+            ${CATEGORIES.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-ink-700">Priority</label>
+          <select name="priority" class="control w-full px-4 py-3">
+            ${PRIORITIES.map(p => `<option value="${p}" ${p === 'Medium' ? 'selected' : ''}>${p}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-ink-700">Planned Date</label>
+          <input name="planned_date" type="date" class="control w-full px-4 py-3" required />
+        </div>
+      </div>
+    </form>
+  `;
+}
+
+export function renderAllTicketsTable(tickets, employees) {
+  const empMap = Object.fromEntries(employees.map(e => [e.uuid, e.employee_name]));
+  if (!tickets.length) {
+    return `<div class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-ink-200 bg-ink-50/50 px-6 py-12 text-center"><h3 class="text-sm font-semibold text-ink-800">No tickets found</h3></div>`;
+  }
+  return `
+    <div class="overflow-auto rounded-xl border border-ink-100 bg-white/95 scrollbar-thin">
+      <table class="min-w-full divide-y divide-ink-100/80 text-sm">
+        <thead class="table-head">
+          <tr class="text-left text-xs uppercase tracking-[0.2em] text-ink-500">
+            <th class="px-4 py-4">Title</th>
+            <th class="px-4 py-4">Employee</th>
+            <th class="px-4 py-4">Category</th>
+            <th class="px-4 py-4">Priority</th>
+            <th class="px-4 py-4">Status</th>
+            <th class="px-4 py-4">Planned</th>
+            <th class="px-4 py-4">Duration</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${tickets.map((ticket) => `
+            <tr class="border-t border-ink-200/80 align-top">
+              <td class="px-4 py-4">
+                <div class="font-semibold text-ink-900">${escapeHtml(ticket.title)}</div>
+                ${ticket.assigned_by ? `<span class="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wide text-teal-700 mt-1">Assigned</span>` : ''}
+              </td>
+              <td class="px-4 py-4 text-ink-600">${escapeHtml(empMap[ticket.employee_uuid] || ticket.employee_uuid || '—')}</td>
+              <td class="px-4 py-4">${escapeHtml(ticket.category || 'General')}</td>
+              <td class="px-4 py-4">${escapeHtml(ticket.priority || 'Medium')}</td>
+              <td class="px-4 py-4">${statusPill(ticket.status)}</td>
+              <td class="px-4 py-4">${escapeHtml(ticket.planned_date || '—')}</td>
+              <td class="px-4 py-4 font-semibold text-ink-900">${formatMinutes(ticket.total_working_minutes || 0)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+export function renderTeamKPIs(analytics) {
+  const { totalTickets = 0, completedTickets = 0, totalEmployees = 0, totalHours = 0 } = analytics;
+  const completionRate = totalTickets ? Math.round((completedTickets / totalTickets) * 100) : 0;
+  return `
+    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      ${[
+        { label: 'Total Employees', value: totalEmployees, icon: 'users' },
+        { label: 'Total Tickets', value: totalTickets, icon: 'ticket' },
+        { label: 'Completion Rate', value: `${completionRate}%`, icon: 'percent' },
+        { label: 'Total Hours', value: `${totalHours}h`, icon: 'clock-4' }
+      ].map(card => `
+        <div class="kpi-card glass-strong rounded-2xl p-5 flex flex-col gap-3">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0 flex-1">
+              <div class="section-label">${escapeHtml(card.label)}</div>
+              <div class="kpi-value mt-2">${escapeHtml(String(card.value))}</div>
+            </div>
+            <div class="flex-shrink-0 rounded-xl p-2.5 bg-teal-50 text-teal-600" style="box-shadow:0 2px 8px rgba(0,0,0,0.06)">
+              <i data-lucide="${card.icon}" class="h-5 w-5"></i>
+            </div>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+export function renderWorkloadChart(employees, tickets) {
+  const rows = employees.map(emp => {
+    const empTickets = tickets.filter(t => t.employee_uuid === emp.uuid);
+    const completed = empTickets.filter(t => t.status === 'Completed').length;
+    const total = empTickets.length;
+    const hours = Math.round(empTickets.reduce((s, t) => s + (t.total_working_minutes || 0), 0) / 60 * 10) / 10;
+    return { name: emp.employee_name, total, completed, hours };
+  });
+  if (!rows.length) return '<p class="text-sm text-ink-500">No data yet.</p>';
+  return `
+    <div class="overflow-auto rounded-xl border border-ink-100 bg-white/95 scrollbar-thin">
+      <table class="min-w-full divide-y divide-ink-100/80 text-sm">
+        <thead class="table-head">
+          <tr class="text-left text-xs uppercase tracking-[0.2em] text-ink-500">
+            <th class="px-4 py-4">Employee</th>
+            <th class="px-4 py-4">Total Tickets</th>
+            <th class="px-4 py-4">Completed</th>
+            <th class="px-4 py-4">Hours Logged</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map(r => `
+            <tr class="border-t border-ink-200/80">
+              <td class="px-4 py-4 font-semibold text-ink-900">${escapeHtml(r.name)}</td>
+              <td class="px-4 py-4">${r.total}</td>
+              <td class="px-4 py-4">${r.completed}</td>
+              <td class="px-4 py-4">${r.hours}h</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}

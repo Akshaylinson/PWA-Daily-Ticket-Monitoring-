@@ -1,5 +1,12 @@
 export const APP_NAME = 'Employee Work Tracker';
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '2.0.0';
+
+// ── Google Apps Script backend ────────────────────────────────────────────────
+// Replace these with your deployed Apps Script URL and shared secret.
+export const API_URL    = 'https://script.google.com/macros/s/AKfycbyHXRZA-kh1-00CWr3ekoddU3YI3Mc0NpzLTEUyEDMDSscRvieNoSHHrfkdA-s_Lbqp/exec';
+export const API_SECRET = 'EWTCodeless2026';
+
+export const ROLES = { ADMIN: 'admin', EMPLOYEE: 'employee' };
 export const DB_NAME = 'EmployeeTracker';
 export const DB_VERSION = 5;
 
