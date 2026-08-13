@@ -1,4 +1,4 @@
-import { ADMIN_ROUTES, renderAdminShell, renderEmployeeTable, renderEmployeeModal, renderAssignModal, renderEditTicketModal, renderAllTicketsTable, renderTeamKPIs, renderWorkloadChart, renderAdminAnalyticsPage } from './adminUi.js';
+import { ADMIN_ROUTES, renderAdminShell, renderEmployeeTable, renderEmployeeModal, renderAssignModal, renderEditTicketModal, renderAllTicketsTable, renderTeamKPIs, renderWorkloadChart, renderAdminAnalyticsPage, renderRecordsPage, renderRecordModal } from './adminUi.js';
 import { renderModal, renderToast, statusPill } from './ui.js';
 import { escapeHtml, normalizeText, todayISO, tomorrowISO, uid } from './utils.js';
 import { buildAnalytics, buildAdminAnalytics } from './analytics.js';
@@ -21,6 +21,7 @@ const state = {
   stickyNotes: [],
   settings: { ...DEFAULT_SETTINGS },
   presence: [],
+  adminNotes: [],
   profile: null,
   route: 'dashboard',
   modal: null,
@@ -92,6 +93,7 @@ async function loadData() {
   state.presence = presence;
   state.profile = profile;
   state.analytics = buildAnalytics(tickets, state.settings, presence);
+  state.adminNotes = await getAll(STORES.adminNotes).catch(() => []);
 }
 
 async function refreshAdminData() {
@@ -237,6 +239,10 @@ function analyticsPage() {
   const adminAnalytics = buildAdminAnalytics(state.employees, state.tickets);
   state._adminAnalytics = adminAnalytics;
   return renderAdminAnalyticsPage(adminAnalytics);
+}
+
+function recordsPage() {
+  return renderRecordsPage(state.adminNotes);
 }
 
 function settingsPage() {
@@ -416,6 +422,7 @@ function pageContent() {
     case 'assign':      return { html: assignPage(state.assignPreselect || ''), subtitle: 'Create and assign a ticket to a team member.' };
     case 'all-tickets': return { html: allTicketsPage(),  subtitle: 'Full team ticket visibility.' };
     case 'analytics':   return { html: analyticsPage(),   subtitle: 'Cross-team productivity overview.' };
+    case 'records':     return { html: recordsPage(),    subtitle: 'Store anything here.' };
     case 'settings':    return { html: settingsPage(),    subtitle: 'Admin profile and app settings.' };
     default:            return { html: dashboardPage(),   subtitle: 'Team KPIs and workload overview.' };
   }
@@ -510,6 +517,71 @@ async function handleClick(event) {
   const node = event.target.closest('[data-action]');
   if (!node) return;
   const { action, uuid, name } = node.dataset;
+
+  if (action === 'new-record') {
+    openModal(renderModal({ title: 'Add Record', body: renderRecordModal(), footer: `
+      <button data-action="close-modal" class="control px-4 py-3 text-sm font-semibold">Cancel</button>
+      <button data-action="save-record" class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Save</button>
+    ` }));
+    return;
+  }
+
+  if (action === 'edit-record') {
+    const note = state.adminNotes.find(n => n.id === node.dataset.id);
+    if (!note) return;
+    openModal(renderModal({ title: 'Edit Record', body: renderRecordModal(note), footer: `
+      <button data-action="close-modal" class="control px-4 py-3 text-sm font-semibold">Cancel</button>
+      <button data-action="save-record" class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Save Changes</button>
+    ` }));
+    return;
+  }
+
+  if (action === 'save-record') {
+    const form = document.getElementById('record-form');
+    if (!form) return;
+    const fd = new FormData(form);
+    const existingId = form.getAttribute('data-id');
+    const title = (fd.get('title') || '').trim();
+    if (!title) { toast('Title is required.', 'warning'); return; }
+    const now = new Date().toISOString();
+    const note = {
+      id: existingId || uid(),
+      title,
+      description: (fd.get('description') || '').trim(),
+      created_at: existingId ? (state.adminNotes.find(n => n.id === existingId)?.created_at || now) : now,
+      updated_at: now,
+      _dirty: true,
+      _new: !existingId
+    };
+    put(STORES.adminNotes, note)
+      .then(async () => {
+        state.adminNotes = state.adminNotes.some(n => n.id === note.id)
+          ? state.adminNotes.map(n => n.id === note.id ? note : n)
+          : [...state.adminNotes, note];
+        closeModal();
+        renderApp();
+        toast(existingId ? 'Record updated.' : 'Record saved.', 'success');
+        syncNow({ emitEvent: false }).catch(() => {});
+      })
+      .catch(err => toast(err.message || 'Failed to save record.', 'danger'));
+    return;
+  }
+
+  if (action === 'delete-record') {
+    const { id, title } = node.dataset;
+    if (!confirm(`Delete "${title || 'this record'}"?`)) return;
+    const existing = state.adminNotes.find(n => n.id === id);
+    if (!existing) return;
+    put(STORES.adminNotes, { ...existing, _dirty: true, _deleted: true })
+      .then(async () => {
+        state.adminNotes = state.adminNotes.filter(n => n.id !== id);
+        renderApp();
+        toast('Record deleted.', 'success');
+        syncNow({ emitEvent: false }).catch(() => {});
+      })
+      .catch(err => toast(err.message || 'Failed to delete record.', 'danger'));
+    return;
+  }
 
   if (action === 'edit-ticket') {
     const ticket = state.tickets.find(t => t.id === node.dataset.id);

@@ -14,7 +14,8 @@ var SHEETS = {
   stickyNotes:  'sticky_notes',
   settings:     'settings',
   presence:     'presence',
-  sessionsLog:  'sessions_log'
+  sessionsLog:  'sessions_log',
+  adminNotes:   'admin_notes'
 };
 
 // ── Entry points ──────────────────────────────────────────────────────────────
@@ -75,6 +76,10 @@ function dispatch(action, params, body) {
     case 'createEmployee':  return actionCreateEmployee(params, body);
     case 'updateEmployee':  return actionUpdateEmployee(params, body);
     case 'deleteEmployee':  return actionDeleteEmployee(params, body);
+    // Admin Notes
+    case 'getAdminNotes':   return actionGetAdminNotes(params);
+    case 'saveAdminNote':   return actionSaveAdminNote(params, body);
+    case 'deleteAdminNote': return actionDeleteAdminNote(params, body);
     case 'assignTicket':    return actionAssignTicket(params, body);
     case 'getAllTickets':    return actionGetAllTickets(params);
     case 'getTeamAnalytics':return actionGetTeamAnalytics(params);
@@ -329,6 +334,40 @@ function actionDeleteEmployee(params, body) {
   return jsonResponse({ success: true });
 }
 
+function actionGetAdminNotes(params) {
+  requireAdmin(params.uuid);
+  var sheet = getSheet(SHEETS.adminNotes);
+  var rows = sheetToObjects(sheet);
+  return jsonResponse({ success: true, notes: rows });
+}
+
+function actionSaveAdminNote(params, body) {
+  requireAdmin(params.uuid);
+  var sheet = getSheet(SHEETS.adminNotes);
+  var id = body.id || generateId();
+  var rowIndex = findRowIndex(sheet, 'id', id);
+  var now = new Date().toISOString();
+  var note = {
+    id: id,
+    title: body.title || '',
+    description: body.description || '',
+    created_at: body.created_at || now,
+    updated_at: now
+  };
+  var row = [note.id, note.title, note.description, note.created_at, note.updated_at];
+  if (rowIndex >= 0) { updateRow(sheet, rowIndex, row); }
+  else { appendRow(sheet, row); }
+  return jsonResponse({ success: true, note: note });
+}
+
+function actionDeleteAdminNote(params, body) {
+  requireAdmin(params.uuid);
+  var sheet = getSheet(SHEETS.adminNotes);
+  var rowIndex = findRowIndex(sheet, 'id', body.id);
+  if (rowIndex >= 0) sheet.deleteRow(rowIndex + 2);
+  return jsonResponse({ success: true });
+}
+
 function actionAssignTicket(params, body) {
   requireAdmin(params.uuid);
   var sheet = getSheet(SHEETS.tickets);
@@ -402,7 +441,8 @@ var HEADERS = {
   sticky_notes:['id','employee_uuid','title','content','color','created_date','created_timestamp','updated_timestamp','sort_order'],
   settings:    ['employee_uuid','key','value'],
   presence:    ['employee_uuid','date','timestamp'],
-  sessions_log:['id','employee_uuid','ticket_id','start','end','duration_minutes','duration_seconds']
+  sessions_log:['id','employee_uuid','ticket_id','start','end','duration_minutes','duration_seconds'],
+  admin_notes: ['id','title','description','created_at','updated_at']
 };
 
 function initSheetHeaders(sheet, name) {

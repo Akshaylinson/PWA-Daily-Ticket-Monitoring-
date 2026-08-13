@@ -64,3 +64,6 @@ export const apiDeleteEmployee  = (data)    => apiPost('deleteEmployee', data);
 export const apiAssignTicket    = (data)    => apiPost('assignTicket', data);
 export const apiGetAllTickets   = ()        => apiGet('getAllTickets');
 export const apiGetTeamAnalytics= ()        => apiGet('getTeamAnalytics');
+export const apiGetAdminNotes   = ()        => apiGet('getAdminNotes');
+export const apiSaveAdminNote   = (data)    => apiPost('saveAdminNote', data);
+export const apiDeleteAdminNote = (data)    => apiPost('deleteAdminNote', data);

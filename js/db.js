@@ -19,6 +19,21 @@ function transactionDone(tx) {
 }
 
 export async function openDB() {
+  if (dbPromise) {
+    try {
+      const db = await dbPromise;
+      if (!db.objectStoreNames.contains(STORES.adminNotes)) {
+        db.close();
+        dbPromise = null;
+        await new Promise((res, rej) => {
+          const del = indexedDB.deleteDatabase(DB_NAME);
+          del.onsuccess = () => res();
+          del.onerror   = () => rej(del.error);
+          del.onblocked = () => res(); // proceed anyway
+        });
+      }
+    } catch { dbPromise = null; }
+  }
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
@@ -26,51 +41,59 @@ export async function openDB() {
         const db  = request.result;
         const old = e.oldVersion;
 
-        // Drop old stores that used autoIncrement so we can recreate with string keyPath
-        ['employees', 'tickets', 'history', 'stickyNotes'].forEach(name => {
-          if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
-        });
+        // Only drop+recreate the autoIncrement stores when upgrading from the
+        // very first schema (old < 2). For all later upgrades just add missing stores.
+        if (old < 2) {
+          ['employees', 'tickets', 'history', 'stickyNotes'].forEach(name => {
+            if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
+          });
+        }
 
-        // employees — string UUID key
-        const employees = db.createObjectStore(STORES.employees, { keyPath: 'uuid' });
-        employees.createIndex('username', 'username', { unique: false });
-        employees.createIndex('role', 'role', { unique: false });
-        employees.createIndex('created_at', 'created_at', { unique: false });
+        if (!db.objectStoreNames.contains(STORES.employees)) {
+          const employees = db.createObjectStore(STORES.employees, { keyPath: 'uuid' });
+          employees.createIndex('username', 'username', { unique: false });
+          employees.createIndex('role', 'role', { unique: false });
+          employees.createIndex('created_at', 'created_at', { unique: false });
+        }
 
-        // tickets — string UUID key (from GAS or local uid())
-        const tickets = db.createObjectStore(STORES.tickets, { keyPath: 'id' });
-        tickets.createIndex('status',       'status',       { unique: false });
-        tickets.createIndex('planned_date', 'planned_date', { unique: false });
-        tickets.createIndex('employee_uuid','employee_uuid',{ unique: false });
+        if (!db.objectStoreNames.contains(STORES.tickets)) {
+          const tickets = db.createObjectStore(STORES.tickets, { keyPath: 'id' });
+          tickets.createIndex('status',        'status',        { unique: false });
+          tickets.createIndex('planned_date',  'planned_date',  { unique: false });
+          tickets.createIndex('employee_uuid', 'employee_uuid', { unique: false });
+        }
 
-        // history — string UUID key
-        const history = db.createObjectStore(STORES.history, { keyPath: 'id' });
-        history.createIndex('timestamp', 'timestamp', { unique: false });
-        history.createIndex('ticket_id', 'ticket_id', { unique: false });
+        if (!db.objectStoreNames.contains(STORES.history)) {
+          const history = db.createObjectStore(STORES.history, { keyPath: 'id' });
+          history.createIndex('timestamp', 'timestamp', { unique: false });
+          history.createIndex('ticket_id', 'ticket_id', { unique: false });
+        }
 
-        // stickyNotes — string UUID key
-        const notes = db.createObjectStore(STORES.stickyNotes, { keyPath: 'id' });
-        notes.createIndex('updated_timestamp', 'updated_timestamp', { unique: false });
+        if (!db.objectStoreNames.contains(STORES.stickyNotes)) {
+          const notes = db.createObjectStore(STORES.stickyNotes, { keyPath: 'id' });
+          notes.createIndex('updated_timestamp', 'updated_timestamp', { unique: false });
+        }
 
-        // settings — unchanged
         if (!db.objectStoreNames.contains(STORES.settings)) {
           db.createObjectStore(STORES.settings, { keyPath: 'key' });
         }
 
-        // journal — unchanged (keyPath: 'date')
         if (!db.objectStoreNames.contains(STORES.journal)) {
           const journal = db.createObjectStore(STORES.journal, { keyPath: 'date' });
           journal.createIndex('updated_timestamp', 'updated_timestamp', { unique: false });
         }
 
-        // profile — unchanged
         if (!db.objectStoreNames.contains(STORES.profile)) {
           db.createObjectStore(STORES.profile, { keyPath: 'id' });
         }
 
-        // presence — unchanged
         if (!db.objectStoreNames.contains(STORES.presence)) {
           db.createObjectStore(STORES.presence, { keyPath: 'date' });
+        }
+
+        if (!db.objectStoreNames.contains(STORES.adminNotes)) {
+          const adminNotes = db.createObjectStore(STORES.adminNotes, { keyPath: 'id' });
+          adminNotes.createIndex('created_at', 'created_at', { unique: false });
         }
       };
       request.onsuccess = () => resolve(request.result);

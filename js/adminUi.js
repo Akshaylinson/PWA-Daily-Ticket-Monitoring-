@@ -8,6 +8,7 @@ export const ADMIN_ROUTES = [
   { key: 'assign',     label: 'Assign Ticket', icon: 'ticket-plus' },
   { key: 'all-tickets',label: 'All Tickets', icon: 'list' },
   { key: 'analytics',  label: 'Analytics',   icon: 'chart-column' },
+  { key: 'records',    label: 'Records',     icon: 'file-text' },
   { key: 'settings',   label: 'Settings',    icon: 'settings' }
 ];
 
@@ -570,6 +571,62 @@ export function renderAdminAnalyticsPage(adminAnalytics) {
         </div>
       </section>
     </div>
+  `;
+}
+
+export function renderRecordsPage(notes = []) {
+  return `
+    <div class="space-y-5">
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 class="text-xl font-semibold text-ink-900">Records</h2>
+            <p class="mt-1 text-sm text-ink-500">Store anything here. Title and description, nothing more.</p>
+          </div>
+          <button data-action="new-record" class="btn-primary rounded-xl px-3.5 py-2 text-xs font-semibold text-white">Add Record</button>
+        </div>
+        ${notes.length ? `
+          <div class="mt-5 space-y-3">
+            ${notes.map(n => `
+              <div class="rounded-2xl border border-ink-200 bg-white/80 p-4">
+                <div class="flex items-start justify-between gap-4">
+                  <div class="min-w-0 flex-1">
+                    <div class="font-semibold text-ink-900">${escapeHtml(n.title || 'Untitled')}</div>
+                    ${n.description ? `<p class="mt-1 whitespace-pre-wrap text-sm text-ink-600">${escapeHtml(n.description)}</p>` : ''}
+                    <div class="mt-2 text-xs text-ink-400">${escapeHtml(n.created_at ? new Date(n.created_at).toLocaleString() : '')}</div>
+                  </div>
+                  <div class="flex gap-2 flex-shrink-0">
+                    <button data-action="edit-record" data-id="${escapeHtml(n.id)}" class="control px-3 py-1.5 text-xs font-semibold">Edit</button>
+                    <button data-action="delete-record" data-id="${escapeHtml(n.id)}" data-title="${escapeHtml(n.title || '')}" class="control px-3 py-1.5 text-xs font-semibold text-rose-600 border-rose-200 hover:bg-rose-50">Delete</button>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : `
+          <div class="mt-5 flex flex-col items-center justify-center rounded-2xl border border-dashed border-ink-200 bg-ink-50/50 px-6 py-12 text-center">
+            <h3 class="text-sm font-semibold text-ink-800">No records yet</h3>
+            <p class="mt-1 text-xs text-ink-400">Click Add Record to store anything.</p>
+          </div>
+        `}
+      </section>
+    </div>
+  `;
+}
+
+export function renderRecordModal(note = null) {
+  const v = note || {};
+  return `
+    <form id="record-form" data-id="${escapeHtml(v.id || '')}" class="space-y-4">
+      <div>
+        <label class="mb-2 block text-sm font-semibold text-ink-700">Title</label>
+        <input name="title" class="control w-full px-4 py-3" value="${escapeHtml(v.title || '')}" required />
+      </div>
+      <div>
+        <label class="mb-2 block text-sm font-semibold text-ink-700">Description</label>
+        <textarea name="description" class="control min-h-32 w-full px-4 py-3">${escapeHtml(v.description || '')}</textarea>
+      </div>
+    </form>
   `;
 }
 

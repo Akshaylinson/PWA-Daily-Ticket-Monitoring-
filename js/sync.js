@@ -14,7 +14,8 @@ import {
   apiGetStickyNotes, apiSaveStickyNote, apiDeleteStickyNote,
   apiGetSettings, apiSaveSettings,
   apiUpsertPresence,
-  apiGetEmployees, apiCreateEmployee, apiUpdateEmployee, apiDeleteEmployee
+  apiGetEmployees, apiCreateEmployee, apiUpdateEmployee, apiDeleteEmployee,
+  apiGetAdminNotes, apiSaveAdminNote, apiDeleteAdminNote
 } from './api.js';
 import { openDB, getAll, put, remove, getSettingsMap, upsertSettings } from './db.js';
 import { STORES } from './constants.js';
@@ -85,7 +86,8 @@ async function pushDirty(sess) {
     pushJournal(sess),
     pushStickyNotes(sess),
     pushSettings(),
-    pushPresence()
+    pushPresence(),
+    pushAdminNotes()
   ]);
   const failed = results.find((result) => result.status === 'rejected');
   if (failed) throw failed.reason || new Error('Some local changes could not sync.');
@@ -215,6 +217,35 @@ async function pushSettings() {
   }
 }
 
+async function pushAdminNotes() {
+  const notes = await getAll(STORES.adminNotes);
+  let failed = false;
+  for (const note of notes.filter(n => n._dirty)) {
+    try {
+      if (note._deleted) {
+        if (!note._new) ok(await apiDeleteAdminNote({ id: note.id }));
+        await remove(STORES.adminNotes, note.id);
+        continue;
+      }
+      ok(await apiSaveAdminNote(cleanRecord(note)));
+      await put(STORES.adminNotes, { ...note, _dirty: false, _new: false });
+    } catch { failed = true; }
+  }
+  if (failed) throw new Error('Some admin notes could not sync.');
+}
+
+async function pullAdminNotes() {
+  const res = ok(await apiGetAdminNotes());
+  const remote = res.notes || [];
+  const localMap = new Map((await getAll(STORES.adminNotes)).map(n => [String(n.id), n]));
+  const pendingDelete = new Set((await getAll(STORES.adminNotes)).filter(n => n._deleted).map(n => String(n.id)));
+  for (const note of remote) {
+    if (pendingDelete.has(String(note.id))) continue;
+    const local = localMap.get(String(note.id));
+    if (!local || !local._dirty) await put(STORES.adminNotes, { ...note, _dirty: false, _new: false });
+  }
+}
+
 async function pushPresence() {
   const entries = await getAll(STORES.presence);
   let failed = false;
@@ -237,7 +268,8 @@ async function pullRemote(sess) {
     pullHistory(),
     pullJournal(),
     pullStickyNotes(),
-    pullSettings()
+    pullSettings(),
+    pullAdminNotes()
   ]);
 }
 
