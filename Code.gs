@@ -74,6 +74,7 @@ function dispatch(action, params, body) {
     case 'getEmployees':    return actionGetEmployees(params);
     case 'createEmployee':  return actionCreateEmployee(params, body);
     case 'updateEmployee':  return actionUpdateEmployee(params, body);
+    case 'deleteEmployee':  return actionDeleteEmployee(params, body);
     case 'assignTicket':    return actionAssignTicket(params, body);
     case 'getAllTickets':    return actionGetAllTickets(params);
     case 'getTeamAnalytics':return actionGetTeamAnalytics(params);
@@ -317,6 +318,14 @@ function actionUpdateEmployee(params, body) {
   existing.username = (body.username || existing.username).toLowerCase();
   existing.role = body.role || existing.role;
   updateRow(sheet, rowIndex, employeeToRow(existing));
+  return jsonResponse({ success: true });
+}
+
+function actionDeleteEmployee(params, body) {
+  requireAdmin(params.uuid);
+  var sheet = getSheet(SHEETS.employees);
+  var rowIndex = findRowIndex(sheet, 'uuid', body.uuid);
+  if (rowIndex >= 0) sheet.deleteRow(rowIndex + 2);
   return jsonResponse({ success: true });
 }
 

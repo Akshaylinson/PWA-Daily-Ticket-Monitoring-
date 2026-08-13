@@ -14,7 +14,7 @@ import {
   apiGetStickyNotes, apiSaveStickyNote, apiDeleteStickyNote,
   apiGetSettings, apiSaveSettings,
   apiUpsertPresence,
-  apiGetEmployees, apiCreateEmployee, apiUpdateEmployee
+  apiGetEmployees, apiCreateEmployee, apiUpdateEmployee, apiDeleteEmployee
 } from './api.js';
 import { openDB, getAll, put, remove, getSettingsMap, upsertSettings } from './db.js';
 import { STORES } from './constants.js';
@@ -96,6 +96,11 @@ async function pushEmployees() {
   let failed = false;
   for (const emp of employees.filter((e) => e._dirty)) {
     try {
+      if (emp._deleted) {
+        if (!emp._new) ok(await apiDeleteEmployee({ uuid: emp.uuid }));
+        await remove(STORES.employees, emp.uuid);
+        continue;
+      }
       const payload = cleanRecord(emp);
       if (emp._new) ok(await apiCreateEmployee(payload));
       else {
@@ -239,8 +244,11 @@ async function pullRemote(sess) {
 async function pullEmployees() {
   const res = ok(await apiGetEmployees());
   const remote = res.employees || [];
-  const localMap = new Map((await getAll(STORES.employees)).map((e) => [String(e.uuid), e]));
+  const localAll = await getAll(STORES.employees);
+  const localMap = new Map(localAll.map(e => [String(e.uuid), e]));
+  const pendingDelete = new Set(localAll.filter(e => e._deleted).map(e => String(e.uuid)));
   for (const emp of remote) {
+    if (pendingDelete.has(String(emp.uuid))) continue;
     const local = localMap.get(String(emp.uuid));
     if (!local || !local._dirty) await put(STORES.employees, { ...emp, _dirty: false, _new: false });
   }

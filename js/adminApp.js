@@ -503,12 +503,13 @@ async function handleClick(event) {
     const emp = state.employees.find(e => e.uuid === empUuid);
     if (!emp) return;
     if (!confirm(`Delete "${emp.employee_name}"? This will permanently remove the employee and cannot be undone.`)) return;
-    remove(STORES.employees, empUuid)
+    put(STORES.employees, { ...emp, _dirty: true, _deleted: true })
       .then(async () => {
         state.employees = state.employees.filter(e => e.uuid !== empUuid);
         closeModal();
         await refreshAdminData();
         toast('Employee deleted.', 'success');
+        syncNow({ emitEvent: false }).catch(() => {});
       })
       .catch(err => toast(err.message || 'Failed to delete employee.', 'danger'));
     return;

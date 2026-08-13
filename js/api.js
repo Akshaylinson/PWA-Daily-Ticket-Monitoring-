@@ -60,6 +60,7 @@ export const apiUpsertPresence  = (data)    => apiPost('upsertPresence', data);
 export const apiGetEmployees    = ()        => apiGet('getEmployees');
 export const apiCreateEmployee  = (data)    => apiPost('createEmployee', data);
 export const apiUpdateEmployee  = (data)    => apiPost('updateEmployee', data);
+export const apiDeleteEmployee  = (data)    => apiPost('deleteEmployee', data);
 export const apiAssignTicket    = (data)    => apiPost('assignTicket', data);
 export const apiGetAllTickets   = ()        => apiGet('getAllTickets');
 export const apiGetTeamAnalytics= ()        => apiGet('getTeamAnalytics');
