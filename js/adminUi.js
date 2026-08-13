@@ -397,6 +397,15 @@ export function renderTeamKPIs(analytics) {
 
 export function renderAdminAnalyticsPage(adminAnalytics) {
   const { kpis, charts } = adminAnalytics;
+  function formatAvgTime(totalSecs) {
+    if (!totalSecs) return '—';
+    const h = Math.floor(totalSecs / 3600);
+    const m = Math.floor((totalSecs % 3600) / 60);
+    const s = totalSecs % 60;
+    if (h) return `${h}h ${m}m ${s}s`;
+    if (m) return `${m}m ${s}s`;
+    return `${s}s`;
+  }
   return `
     <div class="space-y-5">
       <!-- KPI Row -->
@@ -538,7 +547,7 @@ export function renderAdminAnalyticsPage(adminAnalytics) {
                   <td class="px-4 py-4 text-violet-700">${e.paused}</td>
                   <td class="px-4 py-4 text-sky-700">${e.planned}</td>
                   <td class="px-4 py-4">${e.hours}h</td>
-                  <td class="px-4 py-4">${e.avgMins}m</td>
+                  <td class="px-4 py-4">${escapeHtml(formatAvgTime(e.avgSecs))}</td>
                   <td class="px-4 py-4">
                     <div class="flex items-center gap-2">
                       <div class="h-2 w-16 overflow-hidden rounded-full bg-ink-100">

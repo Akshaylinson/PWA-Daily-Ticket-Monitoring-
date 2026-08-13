@@ -452,6 +452,7 @@ export function buildAdminAnalytics(employees, tickets) {
       planned: empTickets.filter(t => t.status === STATUSES.PLANNED).length,
       hours: Math.round(totalMins / 60 * 10) / 10,
       avgMins,
+      avgSecs: completed.length ? Math.round(completedMins * 60 / completed.length) : 0,
       completionRate: empTickets.length ? Math.round((completed.length / empTickets.length) * 100) : 0
     };
   });
