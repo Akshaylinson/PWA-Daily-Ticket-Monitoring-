@@ -128,7 +128,7 @@ export function renderEmployeeTable(employees, { sortByDate = false } = {}) {
               <td class="px-4 py-4 font-semibold text-ink-900">${escapeHtml(emp.employee_name)}</td>
               <td class="px-4 py-4 text-ink-600">${escapeHtml(emp.username)}</td>
               <td class="px-4 py-4">
-                <span class="rounded-full px-2 py-0.5 text-xs font-bold uppercase ${emp.role === 'admin' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-teal-50 text-teal-700 border border-teal-200'}">${escapeHtml(emp.role)}</span>
+                <span class="rounded-full px-2 py-0.5 text-xs font-bold uppercase ${emp.role === 'admin' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-teal-50 text-teal-700 border border-teal-200'}">${escapeHtml(emp.role || 'employee')}</span>
               </td>
               <td class="px-4 py-4 text-ink-500">${escapeHtml(formatDate(emp.created_at))}</td>
               <td class="px-4 py-4">
@@ -171,10 +171,17 @@ export function renderEmployeeModal(employee = null) {
       `}
       <div>
         <label class="mb-2 block text-sm font-semibold text-ink-700">Role</label>
-        <select name="role" class="control w-full px-4 py-3">
-          <option value="employee" ${(v.role || 'employee') === 'employee' ? 'selected' : ''}>Employee</option>
-          <option value="admin" ${v.role === 'admin' ? 'selected' : ''}>Admin</option>
-        </select>
+        <input name="role" list="role-suggestions" class="control w-full px-4 py-3" value="${escapeHtml(v.role || 'employee')}" placeholder="e.g. employee, HR, CTO…" required />
+        <datalist id="role-suggestions">
+          <option value="employee"></option>
+          <option value="admin"></option>
+          <option value="HR"></option>
+          <option value="Manager"></option>
+          <option value="CTO"></option>
+          <option value="CEO"></option>
+          <option value="Designer"></option>
+          <option value="Developer"></option>
+        </datalist>
       </div>
     </form>
   `;
