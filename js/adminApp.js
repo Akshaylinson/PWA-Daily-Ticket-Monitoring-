@@ -1,4 +1,4 @@
-import { ADMIN_ROUTES, renderAdminShell, renderEmployeeTable, renderEmployeeModal, renderAssignModal, renderAllTicketsTable, renderTeamKPIs, renderWorkloadChart } from './adminUi.js';
+import { ADMIN_ROUTES, renderAdminShell, renderEmployeeTable, renderEmployeeModal, renderAssignModal, renderEditTicketModal, renderAllTicketsTable, renderTeamKPIs, renderWorkloadChart } from './adminUi.js';
 import { renderModal, renderToast, statusPill } from './ui.js';
 import { escapeHtml, normalizeText, todayISO, tomorrowISO, uid } from './utils.js';
 import { buildAnalytics } from './analytics.js';
@@ -288,6 +288,52 @@ async function handleClick(event) {
   const node = event.target.closest('[data-action]');
   if (!node) return;
   const { action, uuid, name } = node.dataset;
+
+  if (action === 'edit-ticket') {
+    const ticket = state.tickets.find(t => t.id === node.dataset.id);
+    if (!ticket) return;
+    openModal(renderModal({ title: 'Edit Ticket', body: renderEditTicketModal(ticket, state.employees), footer: `
+      <button data-action="close-modal" class="control px-4 py-3 text-sm font-semibold">Cancel</button>
+      <button data-action="save-edit-ticket" class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Save Changes</button>
+    ` }));
+    return;
+  }
+
+  if (action === 'save-edit-ticket') {
+    const form = document.getElementById('edit-ticket-form');
+    if (!form) return;
+    const fd = new FormData(form);
+    const ticketId = form.getAttribute('data-id');
+    const existing = state.tickets.find(t => t.id === ticketId);
+    if (!existing) return;
+    const updated = {
+      ...existing,
+      employee_uuid: fd.get('employee_uuid'),
+      title: normalizeText(fd.get('title')),
+      description: normalizeText(fd.get('description')),
+      category: fd.get('category') || 'General',
+      priority: fd.get('priority') || 'Medium',
+      planned_date: fd.get('planned_date'),
+      updated_timestamp: Date.now(),
+      _dirty: true
+    };
+    if (!updated.title || !updated.employee_uuid) { toast('Employee and title are required.', 'warning'); return; }
+    saveTicketLocal(updated)
+      .then(async () => { closeModal(); await refreshAdminData(); toast('Ticket updated.', 'success'); })
+      .catch(err => toast(err.message || 'Failed to update ticket.', 'danger'));
+    return;
+  }
+
+  if (action === 'delete-ticket') {
+    const { id, title } = node.dataset;
+    if (!confirm(`Delete "${title}"? This cannot be undone.`)) return;
+    const existing = state.tickets.find(t => t.id === id);
+    if (!existing) return;
+    saveTicketLocal({ ...existing, _dirty: true, _deleted: true })
+      .then(async () => { await refreshAdminData(); toast('Ticket deleted.', 'success'); })
+      .catch(err => toast(err.message || 'Failed to delete ticket.', 'danger'));
+    return;
+  }
 
   if (action === 'toggle-emp-sort') { state.empSortByDate = !state.empSortByDate; renderApp(); return; }
 

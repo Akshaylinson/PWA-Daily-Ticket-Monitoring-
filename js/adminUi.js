@@ -1,4 +1,4 @@
-import { escapeHtml, formatDate, formatMinutes } from './utils.js';
+import { escapeHtml, formatDate, formatMinutes, formatDurationClock } from './utils.js';
 import { PRIORITIES, CATEGORIES } from './constants.js';
 import { statusPill } from './ui.js';
 
@@ -187,6 +187,48 @@ export function renderEmployeeModal(employee = null) {
   `;
 }
 
+export function renderEditTicketModal(ticket, employees) {
+  return `
+    <form id="edit-ticket-form" data-id="${escapeHtml(ticket.id)}" class="space-y-4">
+      <div>
+        <label class="mb-2 block text-sm font-semibold text-ink-700">Assign To</label>
+        <select name="employee_uuid" class="control w-full px-4 py-3" required>
+          ${employees.filter(e => e.role !== 'admin').map(emp => `
+            <option value="${escapeHtml(emp.uuid)}" ${emp.uuid === ticket.employee_uuid ? 'selected' : ''}>${escapeHtml(emp.employee_name)} (${escapeHtml(emp.username)})</option>
+          `).join('')}
+        </select>
+      </div>
+      <div>
+        <label class="mb-2 block text-sm font-semibold text-ink-700">Title</label>
+        <input name="title" class="control w-full px-4 py-3" value="${escapeHtml(ticket.title || '')}" required />
+      </div>
+      <div>
+        <label class="mb-2 block text-sm font-semibold text-ink-700">Description</label>
+        <textarea name="description" class="control min-h-20 w-full px-4 py-3">${escapeHtml(ticket.description || '')}</textarea>
+      </div>
+      <div class="grid gap-4 md:grid-cols-3">
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-ink-700">Category</label>
+          <select name="category" class="control w-full px-4 py-3">
+            ${CATEGORIES.map(c => `<option value="${escapeHtml(c)}" ${c === ticket.category ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-ink-700">Priority</label>
+          <select name="priority" class="control w-full px-4 py-3">
+            ${PRIORITIES.map(p => `<option value="${p}" ${p === ticket.priority ? 'selected' : ''}>${p}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-ink-700">Planned Date</label>
+          <input name="planned_date" type="date" class="control w-full px-4 py-3" value="${escapeHtml(ticket.planned_date || '')}" required />
+        </div>
+      </div>
+    </form>
+  `;
+}
+
+
 export function renderAssignModal(employees = [], preselectedUuid = '') {
   return `
     <form id="assign-form" class="space-y-4">
@@ -234,6 +276,64 @@ export function renderAllTicketsTable(tickets, employees) {
   if (!tickets.length) {
     return `<div class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-ink-200 bg-ink-50/50 px-6 py-12 text-center"><h3 class="text-sm font-semibold text-ink-800">No tickets found</h3></div>`;
   }
+
+  function fmtPlanned(val) {
+    if (!val) return '—';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+      const [y, m, d] = val.split('-');
+      return new Date(+y, +m - 1, +d).toLocaleDateString(navigator.language, { year: 'numeric', month: 'short', day: 'numeric' });
+    }
+    return formatDate(val);
+  }
+
+  function fmtDuration(mins, secs) {
+    return formatDurationClock((Number(mins) || 0) * 60 + (Number(secs) || 0));
+  }
+
+  function assignedDateKey(ts) {
+    if (!ts) return 'Unknown';
+    const d = new Date(typeof ts === 'string' ? Number(ts) || ts : ts);
+    if (isNaN(d)) return 'Unknown';
+    return d.toLocaleDateString(navigator.language, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+  }
+
+  // Group tickets by assigned date, newest first
+  const groups = [];
+  const seen = new Map();
+  const sorted = [...tickets].sort((a, b) => (Number(b.created_timestamp) || 0) - (Number(a.created_timestamp) || 0));
+  for (const t of sorted) {
+    const key = assignedDateKey(t.created_timestamp);
+    if (!seen.has(key)) { seen.set(key, []); groups.push({ key, items: seen.get(key) }); }
+    seen.get(key).push(t);
+  }
+
+  const rows = groups.map(({ key, items }) => `
+    <tr>
+      <td colspan="8" class="p-0">
+        <div class="bg-teal-600 px-4 py-2">
+          <span class="text-xs font-bold uppercase tracking-widest text-white">${escapeHtml(key)}</span>
+        </div>
+      </td>
+    </tr>
+    ${items.map(ticket => `
+      <tr class="border-t border-ink-100/60 align-top hover:bg-ink-50/40">
+        <td class="px-4 py-3 font-semibold text-ink-900">${escapeHtml(ticket.title)}</td>
+        <td class="px-4 py-3 text-ink-600">${escapeHtml(empMap[ticket.employee_uuid] || '—')}</td>
+        <td class="px-4 py-3">${escapeHtml(ticket.category || 'General')}</td>
+        <td class="px-4 py-3">${escapeHtml(ticket.priority || 'Medium')}</td>
+        <td class="px-4 py-3">${statusPill(ticket.status)}</td>
+        <td class="px-4 py-3 text-ink-600">${escapeHtml(fmtPlanned(ticket.planned_date))}</td>
+        <td class="px-4 py-3 font-mono text-ink-900">${escapeHtml(fmtDuration(ticket.total_working_minutes, ticket.total_working_seconds))}</td>
+        <td class="px-4 py-3">
+          <div class="flex gap-2">
+            <button data-action="edit-ticket" data-id="${escapeHtml(ticket.id)}" class="control px-3 py-1.5 text-xs font-semibold">Edit</button>
+            <button data-action="delete-ticket" data-id="${escapeHtml(ticket.id)}" data-title="${escapeHtml(ticket.title)}" class="control px-3 py-1.5 text-xs font-semibold text-rose-600 border-rose-200 hover:bg-rose-50">Delete</button>
+          </div>
+        </td>
+      </tr>
+    `).join('')}
+  `).join('');
+
   return `
     <div class="overflow-auto rounded-xl border border-ink-100 bg-white/95 scrollbar-thin">
       <table class="min-w-full divide-y divide-ink-100/80 text-sm">
@@ -246,24 +346,10 @@ export function renderAllTicketsTable(tickets, employees) {
             <th class="px-4 py-4">Status</th>
             <th class="px-4 py-4">Planned</th>
             <th class="px-4 py-4">Duration</th>
+            <th class="px-4 py-4">Actions</th>
           </tr>
         </thead>
-        <tbody>
-          ${tickets.map((ticket) => `
-            <tr class="border-t border-ink-200/80 align-top">
-              <td class="px-4 py-4">
-                <div class="font-semibold text-ink-900">${escapeHtml(ticket.title)}</div>
-                ${ticket.assigned_by ? `<span class="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wide text-teal-700 mt-1">Assigned</span>` : ''}
-              </td>
-              <td class="px-4 py-4 text-ink-600">${escapeHtml(empMap[ticket.employee_uuid] || ticket.employee_uuid || '—')}</td>
-              <td class="px-4 py-4">${escapeHtml(ticket.category || 'General')}</td>
-              <td class="px-4 py-4">${escapeHtml(ticket.priority || 'Medium')}</td>
-              <td class="px-4 py-4">${statusPill(ticket.status)}</td>
-              <td class="px-4 py-4">${escapeHtml(ticket.planned_date || '—')}</td>
-              <td class="px-4 py-4 font-semibold text-ink-900">${formatMinutes(ticket.total_working_minutes || 0)}</td>
-            </tr>
-          `).join('')}
-        </tbody>
+        <tbody>${rows}</tbody>
       </table>
     </div>
   `;
