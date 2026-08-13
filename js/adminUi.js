@@ -245,8 +245,14 @@ export function renderAllTicketsTable(tickets, employees) {
 }
 
 export function renderTeamKPIs(analytics) {
-  const { totalTickets = 0, completedTickets = 0, totalEmployees = 0, totalHours = 0 } = analytics;
-  const completionRate = totalTickets ? Math.round((completedTickets / totalTickets) * 100) : 0;
+  const kpis = analytics.kpis || analytics;
+  const totalTickets = kpis.totalTickets ?? 0;
+  const completedCount = Array.isArray(analytics.details?.completedTickets)
+    ? analytics.details.completedTickets.length
+    : (kpis.completedTickets ?? 0);
+  const totalEmployees = analytics.totalEmployees ?? 0;
+  const totalHours = kpis.totalWorkingHours ?? 0;
+  const completionRate = totalTickets ? Math.round((completedCount / totalTickets) * 100) : 0;
   return `
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       ${[
@@ -272,7 +278,7 @@ export function renderTeamKPIs(analytics) {
 }
 
 export function renderWorkloadChart(employees, tickets) {
-  const rows = employees.map(emp => {
+  const rows = employees.filter(e => e.role !== 'admin').map(emp => {
     const empTickets = tickets.filter(t => t.employee_uuid === emp.uuid);
     const completed = empTickets.filter(t => t.status === 'Completed').length;
     const total = empTickets.length;

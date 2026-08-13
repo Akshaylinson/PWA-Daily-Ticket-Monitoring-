@@ -1,5 +1,5 @@
 /**
- * sync.js - button-triggered bridge between IndexedDB and Google Apps Script.
+ * sync.js - automatic bridge between IndexedDB and Google Apps Script.
  *
  * App code reads and writes IDB through the managers. User actions call this module to:
  * 1. pushes dirty IDB records to GAS,
@@ -8,17 +8,35 @@
  */
 
 import {
-  apiGetTickets, apiCreateTicket, apiUpdateTicket, apiDeleteTicket,
+  apiGetTickets, apiGetAllTickets, apiCreateTicket, apiUpdateTicket, apiDeleteTicket,
   apiGetHistory, apiAddHistory,
   apiGetJournal, apiSaveJournal, apiDeleteJournal,
   apiGetStickyNotes, apiSaveStickyNote, apiDeleteStickyNote,
   apiGetSettings, apiSaveSettings,
-  apiUpsertPresence
+  apiUpsertPresence,
+  apiGetEmployees, apiCreateEmployee, apiUpdateEmployee
 } from './api.js';
 import { openDB, getAll, put, remove, getSettingsMap, upsertSettings } from './db.js';
 import { STORES } from './constants.js';
 
 let syncRunning = false;
+let autoSyncTimer = null;
+const AUTO_SYNC_INTERVAL_MS = 10_000; // 10 seconds
+
+export function startAutoSync() {
+  if (autoSyncTimer) return;
+  autoSyncTimer = setInterval(() => {
+    backgroundSync().catch(() => {});
+  }, AUTO_SYNC_INTERVAL_MS);
+}
+
+export function stopAutoSync() {
+  if (autoSyncTimer) { clearInterval(autoSyncTimer); autoSyncTimer = null; }
+}
+
+export function syncNow(options = {}) {
+  return backgroundSync(options);
+}
 
 function session() {
   try { return JSON.parse(sessionStorage.getItem('ewt-session') || '{}'); } catch { return {}; }
@@ -38,33 +56,30 @@ function ok(response) {
   return response || {};
 }
 
-async function backgroundSync() {
+async function backgroundSync({ emitEvent = true } = {}) {
   if (syncRunning) return;
   syncRunning = true;
-  dispatchSyncEvent('syncing');
+  if (emitEvent) dispatchSyncEvent('syncing');
   try {
     await openDB();
     const sess = session();
     if (!sess.uuid) return;
 
     await pushDirty(sess);
-    await pullRemote();
-    dispatchSyncEvent('synced');
+    await pullRemote(sess);
+    if (emitEvent) dispatchSyncEvent('synced');
   } catch (error) {
     console.warn('Background sync failed:', error);
-    dispatchSyncEvent('error', { error: error.message || 'Sync failed.' });
+    if (emitEvent) dispatchSyncEvent('error', { error: error.message || 'Sync failed.' });
     throw error;
   } finally {
     syncRunning = false;
   }
 }
 
-export async function manualSync() {
-  return backgroundSync();
-}
-
 async function pushDirty(sess) {
   const results = await Promise.allSettled([
+    pushEmployees(),
     pushTickets(sess),
     pushHistory(sess),
     pushJournal(sess),
@@ -74,6 +89,26 @@ async function pushDirty(sess) {
   ]);
   const failed = results.find((result) => result.status === 'rejected');
   if (failed) throw failed.reason || new Error('Some local changes could not sync.');
+}
+
+async function pushEmployees() {
+  const employees = await getAll(STORES.employees);
+  let failed = false;
+  for (const emp of employees.filter((e) => e._dirty)) {
+    try {
+      const payload = cleanRecord(emp);
+      if (emp._new) ok(await apiCreateEmployee(payload));
+      else {
+        const res = await apiUpdateEmployee(payload);
+        if (res?.success === false && /not found/i.test(res.error || '')) ok(await apiCreateEmployee(payload));
+        else ok(res);
+      }
+      await put(STORES.employees, { ...emp, _dirty: false, _new: false });
+    } catch {
+      failed = true;
+    }
+  }
+  if (failed) throw new Error('Some employees could not sync.');
 }
 
 async function pushTickets(sess) {
@@ -87,7 +122,7 @@ async function pushTickets(sess) {
         continue;
       }
 
-      const payload = { ...cleanRecord(ticket), employee_uuid: ticket.employee_uuid || sess.uuid };
+      const payload = { ...cleanRecord(ticket), employee_uuid: ticket.employee_uuid };
       if (ticket._new) ok(await apiCreateTicket(payload));
       else {
         const res = await apiUpdateTicket(payload);
@@ -190,9 +225,10 @@ async function pushPresence() {
   if (failed) throw new Error('Presence could not sync.');
 }
 
-async function pullRemote() {
+async function pullRemote(sess) {
   await Promise.allSettled([
-    pullTickets(),
+    pullEmployees(),
+    pullTickets(sess),
     pullHistory(),
     pullJournal(),
     pullStickyNotes(),
@@ -200,8 +236,19 @@ async function pullRemote() {
   ]);
 }
 
-async function pullTickets() {
-  const res = ok(await apiGetTickets());
+async function pullEmployees() {
+  const res = ok(await apiGetEmployees());
+  const remote = res.employees || [];
+  const localMap = new Map((await getAll(STORES.employees)).map((e) => [String(e.uuid), e]));
+  for (const emp of remote) {
+    const local = localMap.get(String(emp.uuid));
+    if (!local || !local._dirty) await put(STORES.employees, { ...emp, _dirty: false, _new: false });
+  }
+}
+
+async function pullTickets(sess) {
+  const isAdmin = String(sess?.role || '').toLowerCase() === 'admin';
+  const res = isAdmin ? ok(await apiGetAllTickets()) : ok(await apiGetTickets());
   const remote = res.tickets || [];
   const localMap = new Map((await getAll(STORES.tickets)).map((ticket) => [String(ticket.id), ticket]));
   for (const ticket of remote) {

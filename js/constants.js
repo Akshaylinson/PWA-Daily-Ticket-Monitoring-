@@ -8,9 +8,10 @@ export const API_SECRET = 'EWTCodeless2026';
 
 export const ROLES = { ADMIN: 'admin', EMPLOYEE: 'employee' };
 export const DB_NAME = 'EmployeeTracker';
-export const DB_VERSION = 6;
+export const DB_VERSION = 7;
 
 export const STORES = {
+  employees: 'employees',
   tickets: 'tickets',
   settings: 'settings',
   history: 'history',

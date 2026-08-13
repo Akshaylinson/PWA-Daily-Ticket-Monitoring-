@@ -106,14 +106,12 @@ function actionGetTickets(params) {
 }
 
 function actionCreateTicket(params, body) {
-  var uuid = params.uuid || '';
   var sheet = getSheet(SHEETS.tickets);
   var id = body.id || generateId();
-  var now = new Date().toISOString();
   var ticket = Object.assign({
     id: id,
-    employee_uuid: uuid,
-    assigned_by: body.assigned_by || uuid,
+    employee_uuid: body.employee_uuid || params.uuid,
+    assigned_by: body.assigned_by || params.uuid,
     title: body.title || '',
     description: body.description || '',
     category: body.category || 'General',
@@ -292,13 +290,13 @@ function actionCreateEmployee(params, body) {
   var salt = generateSalt();
   var hash = hashPassword(body.password || '', salt);
   var emp = {
-    uuid: generateId(),
+    uuid: body.uuid || generateId(),
     employee_name: body.employee_name || '',
     username: (body.username || '').toLowerCase(),
     password_hash: hash,
     password_salt: salt,
     role: body.role || 'employee',
-    created_at: new Date().toISOString()
+    created_at: body.created_at || new Date().toISOString()
   };
   appendRow(sheet, employeeToRow(emp));
   return jsonResponse({ success: true, employee: { uuid: emp.uuid, employee_name: emp.employee_name, username: emp.username, role: emp.role } });

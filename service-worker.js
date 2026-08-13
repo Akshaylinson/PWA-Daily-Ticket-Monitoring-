@@ -1,4 +1,4 @@
-const CACHE_NAME = 'employee-work-tracker-v5';
+const CACHE_NAME = 'employee-work-tracker-v6';
 const SCOPE_URL = new URL('./', self.registration.scope);
 const APP_URL = (path) => new URL(path, SCOPE_URL).href;
 const APP_SHELL = [

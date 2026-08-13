@@ -1,20 +1,13 @@
 import { ADMIN_ROUTES, renderAdminShell, renderEmployeeTable, renderEmployeeModal, renderAssignModal, renderAllTicketsTable, renderTeamKPIs, renderWorkloadChart } from './adminUi.js';
 import { renderModal, renderToast, statusPill } from './ui.js';
-import { escapeHtml, normalizeText, todayISO, tomorrowISO } from './utils.js';
-import { apiGetEmployees, apiCreateEmployee, apiUpdateEmployee, apiGetAllTickets, apiAssignTicket, apiGetTeamAnalytics } from './api.js';
-
-async function fetchEmployees() {
-  try { return (await apiGetEmployees()).employees || []; } catch { return []; }
-}
-
-async function fetchAllTickets() {
-  try { return (await apiGetAllTickets()).tickets || []; } catch { return []; }
-}
-
-async function fetchTeamAnalytics() {
-  try { return (await apiGetTeamAnalytics()).analytics || {}; } catch { return {}; }
-}
-
+import { escapeHtml, normalizeText, todayISO, tomorrowISO, uid } from './utils.js';
+import { buildAnalytics } from './analytics.js';
+import { listTickets, getHistoryEntries } from './ticketManager.js';
+import { listJournalEntries } from './journalManager.js';
+import { listStickyNotes } from './stickyNotesManager.js';
+import { getAll, getByKey, getSettingsMap, getPresenceEntries, openDB, put } from './db.js';
+import { STORES, DEFAULT_SETTINGS } from './constants.js';
+import { startAutoSync, syncNow } from './sync.js';
 const root = document.getElementById('app');
 
 const state = {
@@ -22,6 +15,12 @@ const state = {
   employees: [],
   tickets: [],
   analytics: {},
+  history: [],
+  journalEntries: [],
+  stickyNotes: [],
+  settings: { ...DEFAULT_SETTINGS },
+  presence: [],
+  profile: null,
   route: 'dashboard',
   modal: null
 };
@@ -62,14 +61,33 @@ function closeModal() {
 }
 
 async function loadData() {
-  const [employees, tickets, analytics] = await Promise.all([
-    fetchEmployees().catch(() => []),
-    fetchAllTickets().catch(() => []),
-    fetchTeamAnalytics().catch(() => ({}))
+  await openDB().catch(() => {});
+  const [employees, tickets] = await Promise.all([
+    getAll(STORES.employees).catch(() => []),
+    listTickets().catch(() => []),
   ]);
   state.employees = employees;
   state.tickets   = tickets;
-  state.analytics = analytics;
+  const [history, journalEntries, stickyNotes, settings, presence, profile] = await Promise.all([
+    getHistoryEntries().catch(() => []),
+    listJournalEntries().catch(() => []),
+    listStickyNotes().catch(() => []),
+    getSettingsMap().catch(() => ({})),
+    getPresenceEntries().catch(() => []),
+    getByKey(STORES.profile, 1).catch(() => null)
+  ]);
+  state.history = history;
+  state.journalEntries = journalEntries;
+  state.stickyNotes = stickyNotes;
+  state.settings = { ...DEFAULT_SETTINGS, ...settings };
+  state.presence = presence;
+  state.profile = profile;
+  state.analytics = buildAnalytics(tickets, state.settings, presence);
+}
+
+async function refreshAdminData() {
+  await loadData();
+  renderApp();
 }
 
 // ── Pages ─────────────────────────────────────────────────────────────────────
@@ -78,6 +96,30 @@ function dashboardPage() {
   return `
     <div class="space-y-5">
       ${renderTeamKPIs({ ...state.analytics, totalEmployees: state.employees.length })}
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <div>
+          <h2 class="text-xl font-semibold text-ink-900">Local IndexedDB</h2>
+          <p class="mt-1 text-sm text-ink-500">What is stored on this browser outside of Sheets.</p>
+        </div>
+        <div class="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div class="rounded-2xl border border-ink-200 bg-white/80 p-4">
+            <div class="text-xs font-semibold uppercase tracking-wide text-ink-500">Tickets</div>
+            <div class="mt-1 text-2xl font-bold text-ink-900">${state.tickets.length}</div>
+          </div>
+          <div class="rounded-2xl border border-ink-200 bg-white/80 p-4">
+            <div class="text-xs font-semibold uppercase tracking-wide text-ink-500">Journal entries</div>
+            <div class="mt-1 text-2xl font-bold text-ink-900">${state.journalEntries.length}</div>
+          </div>
+          <div class="rounded-2xl border border-ink-200 bg-white/80 p-4">
+            <div class="text-xs font-semibold uppercase tracking-wide text-ink-500">Sticky notes</div>
+            <div class="mt-1 text-2xl font-bold text-ink-900">${state.stickyNotes.length}</div>
+          </div>
+          <div class="rounded-2xl border border-ink-200 bg-white/80 p-4">
+            <div class="text-xs font-semibold uppercase tracking-wide text-ink-500">Presence entries</div>
+            <div class="mt-1 text-2xl font-bold text-ink-900">${state.presence.length}</div>
+          </div>
+        </div>
+      </section>
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
         <h2 class="text-xl font-semibold text-ink-900">Team Workload</h2>
         <div class="mt-5">${renderWorkloadChart(state.employees, state.tickets)}</div>
@@ -158,7 +200,7 @@ function analyticsPage() {
 }
 
 function settingsPage() {
-  const profile = state.session || {};
+  const profile = state.profile || state.session || {};
   return `
     <div class="max-w-xl">
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
@@ -173,10 +215,52 @@ function settingsPage() {
             <div class="text-xs font-semibold uppercase tracking-wide text-ink-500">Role</div>
             <div class="mt-1 font-semibold text-amber-700">Admin</div>
           </div>
+          <div class="rounded-2xl border border-ink-200 bg-white/80 p-4">
+            <div class="text-xs font-semibold uppercase tracking-wide text-ink-500">Local journal days</div>
+            <div class="mt-1 font-semibold text-ink-900">${state.journalEntries.length}</div>
+          </div>
+        </div>
+        <div class="mt-5 flex flex-wrap gap-3">
+          <button type="button" data-action="sync-now" class="control inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold text-ink-700">
+            <i data-lucide="refresh-cw" class="h-4 w-4"></i>
+            <span>Sync now</span>
+          </button>
         </div>
       </section>
     </div>
   `;
+}
+
+async function saveEmployeeLocal(employee) {
+  const normalized = {
+    uuid: employee.uuid,
+    employee_name: employee.employee_name || '',
+    username: employee.username || '',
+    password: employee.password || '',
+    role: employee.role || 'employee',
+    created_at: employee.created_at || new Date().toISOString(),
+    _dirty: employee._dirty !== undefined ? employee._dirty : false,
+    _new: employee._new !== undefined ? employee._new : false
+  };
+  await put(STORES.employees, normalized);
+  state.employees = state.employees.some((item) => String(item.uuid) === String(normalized.uuid))
+    ? state.employees.map((item) => String(item.uuid) === String(normalized.uuid) ? normalized : item)
+    : [...state.employees, normalized];
+  return normalized;
+}
+
+async function saveTicketLocal(ticket) {
+  const normalized = {
+    ...ticket,
+    _dirty: ticket._dirty !== undefined ? ticket._dirty : false,
+    _new: ticket._new !== undefined ? ticket._new : false,
+    _deleted: ticket._deleted !== undefined ? ticket._deleted : false
+  };
+  await put(STORES.tickets, normalized);
+  state.tickets = state.tickets.some((item) => String(item.id) === String(normalized.id))
+    ? state.tickets.map((item) => String(item.id) === String(normalized.id) ? normalized : item)
+    : [...state.tickets, normalized];
+  return normalized;
 }
 
 function pageContent() {
@@ -199,7 +283,7 @@ function renderApp() {
 
 // Event handlers
 
-function handleClick(event) {
+async function handleClick(event) {
   const node = event.target.closest('[data-action]');
   if (!node) return;
   const { action, uuid, name } = node.dataset;
@@ -209,6 +293,16 @@ function handleClick(event) {
   if (action === 'logout') {
     sessionStorage.removeItem('ewt-session');
     location.replace('./login.html');
+    return;
+  }
+  if (action === 'sync-now') {
+    try {
+      await syncNow({ emitEvent: false });
+      await refreshAdminData();
+      toast('Synced with Google Sheets.', 'success');
+    } catch (error) {
+      toast(error.message || 'Unable to sync now.', 'danger');
+    }
     return;
   }
 
@@ -242,18 +336,24 @@ function handleClick(event) {
       role: fd.get('role') || 'employee'
     };
     if (!payload.employee_name || !payload.username) { toast('Name and username are required.', 'warning'); return; }
-    const apiCall = empUuid ? apiUpdateEmployee({ ...payload, uuid: empUuid }) : apiCreateEmployee(payload);
-    apiCall
-      .then((res) => {
-        const employee = res?.employee || res;
-        if (employee?.uuid) {
-          state.employees = empUuid
-            ? state.employees.map((item) => String(item.uuid) === String(employee.uuid) ? employee : item)
-            : [...state.employees, employee];
-        }
+    const isNew = !empUuid;
+    const employee = {
+      ...payload,
+      uuid: empUuid || uid(),
+      created_at: isNew ? new Date().toISOString() : undefined,
+      _dirty: true,
+      _new: isNew
+    };
+    if (!isNew) {
+      const existing = state.employees.find(e => e.uuid === empUuid);
+      if (existing) employee.created_at = existing.created_at;
+    }
+    saveEmployeeLocal(employee)
+      .then(async () => {
         closeModal();
-        renderApp();
-        toast(empUuid ? 'Employee updated.' : 'Employee created.', 'success');
+
+        await refreshAdminData();
+        toast(isNew ? 'Employee created.' : 'Employee updated.', 'success');
       })
       .catch(err => toast(err.message || 'Failed to save employee.', 'danger'));
     return;
@@ -279,14 +379,25 @@ function handleClick(event) {
       assigned_by: state.session?.uuid
     };
     if (!payload.employee_uuid || !payload.title) { toast('Employee and title are required.', 'warning'); return; }
-    apiAssignTicket(payload)
-      .then((res) => {
-        const ticket = res?.ticket || res;
-        if (ticket?.id) {
-          state.tickets = [...state.tickets, ticket];
-        }
+    const ticket = {
+      ...payload,
+      id: uid(),
+      status: 'Planned',
+      created_date: todayISO(),
+      created_timestamp: Date.now(),
+      updated_timestamp: Date.now(),
+      sessions: [],
+      subtasks: [],
+      total_working_minutes: 0,
+      total_working_seconds: 0,
+      _dirty: true,
+      _new: true
+    };
+    saveTicketLocal(ticket)
+      .then(async () => {
         closeModal();
-        renderApp();
+
+        await refreshAdminData();
         toast('Ticket assigned.', 'success');
       })
       .catch(err => toast(err.message || 'Failed to assign ticket.', 'danger'));
@@ -307,7 +418,10 @@ function handleInput(event) {
 function bindEvents() {
   document.addEventListener('click', handleClick);
   document.addEventListener('input', handleInput);
-  window.addEventListener('hashchange', () => renderApp());
+  window.addEventListener('hashchange', () => {
+    if (!state.session) return;
+    refreshAdminData().catch(() => renderApp());
+  });
 }
 
 async function init() {
@@ -319,13 +433,15 @@ async function init() {
   state.session = sess;
   // Render shell immediately so the page is never blank
   bindEvents();
-  renderApp();
-  await loadData();
-  renderApp();
+  await syncNow({ emitEvent: false }).catch(() => {});
+  await refreshAdminData();
+  startAutoSync();
 }
 
 init().catch(err => {
   console.error('Admin init error:', err);
   if (root) root.innerHTML = `<div class="min-h-screen grid place-items-center p-8 text-center"><div class="glass-strong rounded-[2rem] p-8 max-w-xl"><h1 class="text-2xl font-semibold text-ink-900">Admin panel failed to load</h1><p class="mt-3 text-sm text-ink-600">${escapeHtml(err.message || 'Unexpected error')}</p></div></div>`;
 });
+
+
 

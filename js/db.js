@@ -27,9 +27,15 @@ export async function openDB() {
         const old = e.oldVersion;
 
         // Drop old stores that used autoIncrement so we can recreate with string keyPath
-        ['tickets', 'history', 'stickyNotes'].forEach(name => {
+        ['employees', 'tickets', 'history', 'stickyNotes'].forEach(name => {
           if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
         });
+
+        // employees — string UUID key
+        const employees = db.createObjectStore(STORES.employees, { keyPath: 'uuid' });
+        employees.createIndex('username', 'username', { unique: false });
+        employees.createIndex('role', 'role', { unique: false });
+        employees.createIndex('created_at', 'created_at', { unique: false });
 
         // tickets — string UUID key (from GAS or local uid())
         const tickets = db.createObjectStore(STORES.tickets, { keyPath: 'id' });

@@ -1,5 +1,5 @@
 import { APP_NAME, CATEGORIES, DEFAULT_SETTINGS, PRIORITIES, ROUTES, STATUSES, STORES } from './constants.js';
-import { manualSync } from './sync.js';
+import { startAutoSync, syncNow } from './sync.js';
 import { mountWidget, destroyWidget } from './widget.js';
 import { put, clear, getSettingsMap, upsertSettings, upsertPresence } from './db.js';
 import { normalizeTicket, getSubtaskProgress, listTickets, createTicket, updateTicket, deleteTicket, startTicket, pauseTicket, resumeTicket, completeTicket, archiveTicket, duplicateForTomorrow, moveTicketToStatus, toggleSubtask, replaceAllTickets, replaceAllHistory, getHistoryEntries } from './ticketManager.js';
@@ -226,16 +226,6 @@ function toast(message, type = 'info') {
   setTimeout(() => {
     toastNode?.remove();
   }, 3200);
-}
-
-async function syncAfterAction() {
-  try {
-    await manualSync();
-    return true;
-  } catch {
-    toast('Saved locally. Sheets sync will retry on the next action.', 'warning');
-    return false;
-  }
 }
 
 function openModal(html) {
@@ -908,7 +898,13 @@ function settingsPage() {
               <div class="mt-0.5 text-xs text-ink-400">On app load, any Planned/Paused ticket past its planned date moves to today silently.</div>
             </div>
           </label>
-          <button class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Save Preferences</button>
+          <div class="flex flex-wrap items-center gap-3 pt-1">
+            <button type="button" data-action="sync-now" class="control inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold text-ink-700">
+              <i data-lucide="refresh-cw" class="h-4 w-4"></i>
+              <span>Sync now</span>
+            </button>
+            <button class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Save Preferences</button>
+          </div>
         </form>
       </section>
     </div>
@@ -923,7 +919,7 @@ function exportPage() {
         <p class="mt-2 text-sm text-ink-500">Create an <span class="font-semibold text-ink-800">employee-package.zip</span> containing all local tickets, history, settings, statistics, and employee details.</p>
         <div class="mt-5 flex flex-wrap gap-3">
           ${renderPrimaryButton('Export ZIP', 'export-package')}
-          ${renderButton('Refresh data', 'refresh-data')}
+
         </div>
         ${renderKeyValueList([
           { label: 'Tickets', value: state.tickets.length, className: 'export-summary-card', valueClassName: 'export-summary-value' },
@@ -1352,7 +1348,7 @@ function ticketsPage() {
             </div>
             <div class="flex flex-wrap gap-2">
               ${renderPrimaryButton('Create Ticket', 'new-ticket')}
-              ${renderButton('Refresh', 'refresh-data')}
+
             </div>
           </div>
         </div>
@@ -1651,14 +1647,12 @@ function syncWidget() {
       const updated = await pauseTicket(wt.id);
       state.tickets = state.tickets.map(t => String(t.id) === String(wt.id) ? updated : t);
       renderApp();
-      await syncAfterAction();
       toast('Ticket paused.', 'success');
     },
     onResume: async () => {
       const updated = await resumeTicket(wt.id);
       state.tickets = state.tickets.map(t => String(t.id) === String(wt.id) ? updated : t);
       renderApp();
-      await syncAfterAction();
       toast('Ticket resumed.', 'success');
     },
     onComplete: () => {
@@ -1668,7 +1662,6 @@ function syncWidget() {
       const updated = await toggleSubtask(wt.id, subtaskId);
       state.tickets = state.tickets.map(t => String(t.id) === String(wt.id) ? updated : t);
       renderApp();
-      await syncAfterAction();
     }
   });
 }
@@ -1725,13 +1718,11 @@ async function handleTicketSave(event) {
     const updated = await updateTicket(ticketId, payload);
     state.tickets = state.tickets.map(t => String(t.id) === String(ticketId) ? updated : t);
     renderApp();
-    await syncAfterAction();
     toast('Ticket updated.', 'success');
   } else {
     const ticket = await createTicket({ ...payload, employee_uuid: state.session?.uuid, assigned_by: state.session?.uuid });
     state.tickets = [...state.tickets, normalizeTicket(ticket)];
     renderApp();
-    await syncAfterAction();
     toast('Ticket created.', 'success');
   }
   closeModal();
@@ -1749,7 +1740,6 @@ async function handleJournalSave(event) {
     if (existing) {
       await deleteJournalEntry(date);
       closeModal();
-      await syncAfterAction();
       toast('Journal entry cleared.', 'success');
       await reloadAndRender();
       return;
@@ -1761,7 +1751,6 @@ async function handleJournalSave(event) {
   await saveJournalEntry({ date, content, created_timestamp: existing?.created_timestamp || Date.now(), updated_timestamp: Date.now() });
   state.journalDate = date;
   closeModal();
-  await syncAfterAction();
   toast('Journal entry saved.', 'success');
   await reloadAndRender();
 }
@@ -1795,7 +1784,6 @@ async function handleStickyNoteSave(event) {
     : [...state.stickyNotes, saved];
   closeModal();
   renderApp();
-  await syncAfterAction();
   toast(existing ? 'Sticky note updated.' : 'Sticky note added.', 'success');
 }
 
@@ -1821,7 +1809,6 @@ async function handleCompletionSave(event) {
   }
   closeModal();
   renderApp();
-  await syncAfterAction();
   toast('Ticket completed.', 'success');
 }
 
@@ -1968,7 +1955,7 @@ async function processAction(action, id) {
       const updated = await startTicket(ticketId);
       state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? updated : x);
       renderApp();
-      await syncAfterAction();
+
       toast('Ticket started.', 'success');
       return;
     }
@@ -1977,7 +1964,7 @@ async function processAction(action, id) {
       const updated = await pauseTicket(ticketId);
       state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? updated : x);
       renderApp();
-      await syncAfterAction();
+
       toast('Ticket paused.', 'success');
       return;
     }
@@ -1986,7 +1973,7 @@ async function processAction(action, id) {
       const updated = await resumeTicket(ticketId);
       state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? updated : x);
       renderApp();
-      await syncAfterAction();
+
       toast('Ticket resumed.', 'success');
       return;
     }
@@ -1999,14 +1986,14 @@ async function processAction(action, id) {
       const updated = await archiveTicket(ticketId);
       state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? updated : x);
       renderApp();
-      await syncAfterAction();
+
       toast('Ticket archived.', 'success');
       return;
     }
     case 'duplicate-ticket': {
       const t = findTicket(); if (!t) break;
       await duplicateForTomorrow(ticketId);
-      await syncAfterAction();
+
       toast('Duplicated for tomorrow.', 'success');
       break;
     }
@@ -2015,7 +2002,7 @@ async function processAction(action, id) {
       state.tickets = state.tickets.filter(x => String(x.id) !== String(ticketId));
       renderApp();
       await deleteTicket(ticketId);
-      await syncAfterAction();
+
       toast('Ticket deleted.', 'success');
       return;
     default:
@@ -2071,7 +2058,7 @@ async function handleClick(event) {
       if (!confirm(`Delete the journal entry for ${selectedDate}?`)) return;
       deleteJournalEntry(selectedDate)
         .then(async () => {
-          await syncAfterAction();
+
           toast('Journal entry deleted.', 'success');
           await reloadAndRender();
         })
@@ -2090,6 +2077,16 @@ async function handleClick(event) {
     sessionStorage.removeItem('ewt-session');
     state.authenticated = false;
     location.replace('./login.html');
+    return;
+  }
+  if (action === 'sync-now') {
+    try {
+      await syncNow({ emitEvent: false });
+      await reloadAndRender();
+      toast('Synced with Google Sheets.', 'success');
+    } catch (error) {
+      toast(error.message || 'Unable to sync now.', 'danger');
+    }
     return;
   }
   if (action === 'save-ticket') {
@@ -2119,7 +2116,7 @@ async function handleClick(event) {
     state.stickyNotes = state.stickyNotes.filter(n => String(n.id) !== String(id));
     renderApp();
     await deleteStickyNote(id);
-    await syncAfterAction();
+
     toast('Sticky note deleted.', 'success');
     return;
   }
@@ -2148,10 +2145,6 @@ async function handleClick(event) {
     })().catch((error) => toast(error.message || 'Export failed.', 'danger'));
     return;
   }
-  if (action === 'refresh-data') {
-    reloadAndRender({ toastMessage: 'Data refreshed.', toastType: 'success' });
-    return;
-  }
   if (['new-ticket', 'edit-ticket', 'view-ticket', 'start-ticket', 'pause-ticket', 'resume-ticket', 'complete-ticket', 'archive-ticket', 'duplicate-ticket', 'delete-ticket'].includes(action)) {
     processAction(action, id).catch((error) => toast(error.message || 'Action failed.', 'danger'));
   }
@@ -2161,7 +2154,7 @@ async function handleClick(event) {
       const updated = await updateTicket(id, { planned_date: todayISO() });
       state.tickets = state.tickets.map(x => String(x.id) === String(id) ? updated : x);
       renderApp();
-      await syncAfterAction();
+
       toast('Rescheduled to today.', 'success');
     }
     return;
@@ -2174,7 +2167,7 @@ async function handleClick(event) {
       return updated || t;
     });
     renderApp();
-    await syncAfterAction();
+
     toast(`${overdue.length} ticket${overdue.length === 1 ? '' : 's'} rescheduled to today.`, 'success');
     return;
   }
@@ -2202,7 +2195,7 @@ async function handleChange(event) {
     const updated = await toggleSubtask(ticketId, subtaskId);
     state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? updated : x);
     renderApp();
-    await syncAfterAction();
+
     return;
   }
   if (target?.id === 'import-file' && target.files?.[0]) {
@@ -2242,7 +2235,7 @@ async function handleDrop(event) {
   const updated = await moveTicketToStatus(ticketId, targetStatus);
   state.tickets = state.tickets.map(t => String(t.id) === String(ticketId) ? updated : t);
   renderApp();
-  await syncAfterAction();
+
   toast(`Moved to ${targetStatus}.`, 'success');
 }
 
@@ -2303,10 +2296,11 @@ async function init() {
     navigator.serviceWorker.register('./service-worker.js').catch(() => {});
   }
   bindGlobalEvents();
-  renderApp();
-  state.bootstrapped = true;
+  await syncNow({ emitEvent: false }).catch(() => {});
   await loadData();
   renderApp();
+  state.bootstrapped = true;
+  startAutoSync();
 
   // Clear-day celebration toast - fires once per day across sessions
   if (state.authenticated) {
@@ -2330,3 +2324,5 @@ init().catch((error) => {
   console.error('App init error:', error);
   if (root) root.innerHTML = `<div class="min-h-screen grid place-items-center p-8 text-center"><div class="glass-strong rounded-[2rem] p-8 max-w-xl"><h1 class="text-2xl font-semibold text-ink-900">Application failed to load</h1><p class="mt-3 text-sm text-ink-600">${escapeHtml(error.message || 'Unexpected error')}</p></div></div>`;
 });
+
+
