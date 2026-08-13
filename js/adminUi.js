@@ -518,6 +518,13 @@ export function renderAdminAnalyticsPage(adminAnalytics) {
         </div>
       </section>
 
+      <!-- Employee Productivity Score (multi-line comparison) -->
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Cumulative Productivity Score (Last 30 Days)</h2>
+        <p class="mt-1 text-sm text-ink-500">Each line is one employee. Score = +3 per completion · +1 per hour logged · −1 per overdue ticket. Highest line = best performer.</p>
+        <div class="chart-frame mt-4"><canvas id="admin-prod-score"></canvas></div>
+      </section>
+
       <!-- Employee Performance Table -->
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
         <h2 class="text-xl font-semibold text-ink-900">Employee Performance Summary</h2>

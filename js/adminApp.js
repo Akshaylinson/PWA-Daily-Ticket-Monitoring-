@@ -368,6 +368,22 @@ function mountAdminCharts() {
     },
     'admin-priority-dist': {
       type: 'pie', labels: charts.priorityDistribution.labels, data: charts.priorityDistribution.values
+    },
+    'admin-prod-score': {
+      type: 'line',
+      labels: charts.prodScoreLines.labels,
+      datasets: charts.prodScoreLines.datasets.map((ds, i) => ({
+        label: ds.label,
+        data: ds.data,
+        fill: false,
+        tension: 0.35,
+        pointRadius: 2,
+        pointHoverRadius: 5
+      })),
+      options: {
+        plugins: { legend: { display: true } },
+        scales: { y: { beginAtZero: true } }
+      }
     }
   };
   renderCharts(specs);

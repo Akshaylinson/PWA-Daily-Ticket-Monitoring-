@@ -565,6 +565,38 @@ export function buildAdminAnalytics(employees, tickets) {
   // Ticket aging (team-wide open tickets)
   const agingData = buildTicketAgingData(allNormalized);
 
+  // Cumulative productivity score per employee (last 30 days)
+  const prodDays = (() => { const end = new Date(); const start = new Date(end); start.setDate(start.getDate() - 29); return daysBetween(start, end); })();
+  const prodScoreLines = (() => {
+    const labels = prodDays.map(dateLabel);
+    const datasets = nonAdmins.map((emp, idx) => {
+      const empTickets = tickets.filter(t => t.employee_uuid === emp.uuid).map(normalizeTicket);
+      let cumulative = 0;
+      const data = prodDays.map(day => {
+        const key = isoDate(day);
+        // +3 per ticket completed on this day
+        const completedToday = empTickets.filter(t =>
+          t.status === STATUSES.COMPLETED && t.completed_at && isoDate(new Date(t.completed_at)) === key
+        ).length;
+        // +1 per hour logged on this day
+        const minsToday = empTickets.reduce((sum, t) => {
+          return sum + normalizeTicket(t).sessions
+            .filter(s => s.start && isoDate(new Date(s.start)) === key)
+            .reduce((a, s) => a + (s.duration || 0), 0);
+        }, 0);
+        const hoursToday = minsToday / 60;
+        // -1 per ticket that became overdue on this day (planned_date === key, not completed)
+        const overdueToday = empTickets.filter(t =>
+          t.planned_date === key && t.status !== STATUSES.COMPLETED && t.status !== STATUSES.ARCHIVED
+        ).length;
+        cumulative += (completedToday * 3) + hoursToday - overdueToday;
+        return Math.round(cumulative * 10) / 10;
+      });
+      return { label: emp.employee_name, data };
+    });
+    return { labels, datasets };
+  })();
+
   // Top KPIs
   const topPerformer = employeeStats.reduce((best, e) =>
     !best || e.completionRate > best.completionRate ? e : best, null);
@@ -600,7 +632,8 @@ export function buildAdminAnalytics(employees, tickets) {
         labels: Object.keys(statusCounts),
         values: Object.values(statusCounts)
       },
-      ticketAging: agingData
+      ticketAging: agingData,
+      prodScoreLines
     }
   };
 }
