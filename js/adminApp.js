@@ -1,7 +1,8 @@
-import { ADMIN_ROUTES, renderAdminShell, renderEmployeeTable, renderEmployeeModal, renderAssignModal, renderEditTicketModal, renderAllTicketsTable, renderTeamKPIs, renderWorkloadChart } from './adminUi.js';
+import { ADMIN_ROUTES, renderAdminShell, renderEmployeeTable, renderEmployeeModal, renderAssignModal, renderEditTicketModal, renderAllTicketsTable, renderTeamKPIs, renderWorkloadChart, renderAdminAnalyticsPage } from './adminUi.js';
 import { renderModal, renderToast, statusPill } from './ui.js';
 import { escapeHtml, normalizeText, todayISO, tomorrowISO, uid } from './utils.js';
-import { buildAnalytics } from './analytics.js';
+import { buildAnalytics, buildAdminAnalytics } from './analytics.js';
+import { destroyAllCharts, renderCharts } from './chartManager.js';
 import { listTickets, getHistoryEntries } from './ticketManager.js';
 import { listJournalEntries } from './journalManager.js';
 import { listStickyNotes } from './stickyNotesManager.js';
@@ -233,15 +234,9 @@ function allTicketsPage() {
 }
 
 function analyticsPage() {
-  return `
-    <div class="space-y-5">
-      ${renderTeamKPIs({ ...state.analytics, totalEmployees: state.employees.length })}
-      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
-        <h2 class="text-xl font-semibold text-ink-900">Workload per Employee</h2>
-        <div class="mt-5">${renderWorkloadChart(state.employees, state.tickets)}</div>
-      </section>
-    </div>
-  `;
+  const adminAnalytics = buildAdminAnalytics(state.employees, state.tickets);
+  state._adminAnalytics = adminAnalytics;
+  return renderAdminAnalyticsPage(adminAnalytics);
 }
 
 function settingsPage() {
@@ -319,11 +314,71 @@ function pageContent() {
   }
 }
 
+function mountAdminCharts() {
+  if (state.route !== 'analytics' || !state._adminAnalytics) return;
+  destroyAllCharts();
+  const { charts } = state._adminAnalytics;
+  const specs = {
+    'admin-daily-completions': {
+      type: 'bar', labels: charts.dailyTeamCompletion.labels, data: charts.dailyTeamCompletion.values,
+      color: '#0f766e', options: { plugins: { legend: { display: false } } }
+    },
+    'admin-daily-hours': {
+      type: 'bar', labels: charts.dailyTeamHours.labels, data: charts.dailyTeamHours.values,
+      color: '#2563eb', options: { plugins: { legend: { display: false } } }
+    },
+    'admin-monthly-completions': {
+      type: 'line', labels: charts.monthlyCompletion.labels, data: charts.monthlyCompletion.values,
+      color: '#0f766e', options: { plugins: { legend: { display: false } } }
+    },
+    'admin-monthly-hours': {
+      type: 'line', labels: charts.monthlyHours.labels, data: charts.monthlyHours.values,
+      color: '#7c3aed', options: { plugins: { legend: { display: false } } }
+    },
+    'admin-emp-completion-rate': {
+      type: 'bar', labels: charts.empCompletionRate.labels, data: charts.empCompletionRate.values,
+      color: '#0f766e', options: { plugins: { legend: { display: false } }, scales: { y: { min: 0, max: 100 } } }
+    },
+    'admin-emp-hours': {
+      type: 'bar', labels: charts.empHours.labels, data: charts.empHours.values,
+      color: '#2563eb', options: { plugins: { legend: { display: false } } }
+    },
+    'admin-emp-ticket-stack': {
+      type: 'bar',
+      labels: charts.empTicketStack.labels,
+      datasets: [
+        { label: 'Completed', data: charts.empTicketStack.completed, backgroundColor: '#0f766e' },
+        { label: 'Pending', data: charts.empTicketStack.pending, backgroundColor: '#e2e8f0' }
+      ],
+      options: { plugins: { legend: { display: true } }, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } } }
+    },
+    'admin-emp-avg-duration': {
+      type: 'bar', labels: charts.empAvgDuration.labels, data: charts.empAvgDuration.values,
+      color: '#f59e0b', options: { plugins: { legend: { display: false } } }
+    },
+    'admin-status-distribution': {
+      type: 'doughnut', labels: charts.statusDistribution.labels, data: charts.statusDistribution.values
+    },
+    'admin-ticket-aging': {
+      type: 'bar', labels: charts.ticketAging.labels, data: charts.ticketAging.values,
+      color: '#ef4444', options: { plugins: { legend: { display: false } } }
+    },
+    'admin-category-dist': {
+      type: 'pie', labels: charts.categoryDistribution.labels, data: charts.categoryDistribution.values
+    },
+    'admin-priority-dist': {
+      type: 'pie', labels: charts.priorityDistribution.labels, data: charts.priorityDistribution.values
+    }
+  };
+  renderCharts(specs);
+}
+
 function renderApp() {
   state.route = currentRoute();
   const { html, subtitle } = pageContent();
   root.innerHTML = renderAdminShell({ activeRoute: state.route, content: html, user: state.session, subtitle });
   window.lucide?.createIcons?.();
+  mountAdminCharts();
 }
 
 // Event handlers

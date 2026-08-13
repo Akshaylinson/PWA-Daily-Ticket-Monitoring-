@@ -428,6 +428,182 @@ export function buildStatisticsExport(tickets = [], settings = {}, presence = []
   return buildAnalytics(tickets, settings, presence);
 }
 
+// ── Admin-level analytics ─────────────────────────────────────────────────────
+
+export function buildAdminAnalytics(employees, tickets) {
+  const nonAdmins = employees.filter(e => e.role !== 'admin');
+  const now = new Date();
+  const today = toDateInputValue(now);
+
+  // Per-employee stats
+  const employeeStats = nonAdmins.map(emp => {
+    const empTickets = tickets.filter(t => t.employee_uuid === emp.uuid).map(normalizeTicket);
+    const completed = empTickets.filter(t => t.status === STATUSES.COMPLETED);
+    const totalMins = sum(empTickets, t => getTicketMinutes(t));
+    const completedMins = sum(completed, t => getTicketMinutes(t));
+    const avgMins = completed.length ? Math.round(completedMins / completed.length) : 0;
+    return {
+      name: emp.employee_name,
+      uuid: emp.uuid,
+      total: empTickets.length,
+      completed: completed.length,
+      working: empTickets.filter(t => t.status === STATUSES.WORKING).length,
+      paused: empTickets.filter(t => t.status === STATUSES.PAUSED).length,
+      planned: empTickets.filter(t => t.status === STATUSES.PLANNED).length,
+      hours: Math.round(totalMins / 60 * 10) / 10,
+      avgMins,
+      completionRate: empTickets.length ? Math.round((completed.length / empTickets.length) * 100) : 0
+    };
+  });
+
+  // Team-wide ticket status distribution
+  const allNormalized = tickets.map(normalizeTicket);
+  const statusCounts = {
+    Planned: allNormalized.filter(t => t.status === STATUSES.PLANNED).length,
+    Working: allNormalized.filter(t => t.status === STATUSES.WORKING).length,
+    Paused: allNormalized.filter(t => t.status === STATUSES.PAUSED).length,
+    Completed: allNormalized.filter(t => t.status === STATUSES.COMPLETED).length,
+    Archived: allNormalized.filter(t => t.status === STATUSES.ARCHIVED).length
+  };
+
+  // Daily completions (current month, all days) — team-wide
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  const currentMonthDays = (() => {
+    const dates = []; const cursor = new Date(monthStart);
+    while (cursor <= monthEnd) { dates.push(new Date(cursor)); cursor.setDate(cursor.getDate() + 1); }
+    return dates;
+  })();
+  const completedMap = completedCountByDate(allNormalized);
+  const dailyTeamCompletion = {
+    labels: currentMonthDays.map(d => String(d.getDate())),
+    values: currentMonthDays.map(d => completedMap.get(toDateInputValue(d)) || 0)
+  };
+
+  // Monthly completions (last 12 months)
+  const monthlyCompletion = (() => {
+    const labels = [], values = [];
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const label = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' }).format(d);
+      const monthStr = toDateInputValue(d).slice(0, 7);
+      const count = allNormalized.filter(t =>
+        t.status === STATUSES.COMPLETED && t.completed_at &&
+        toDateInputValue(new Date(t.completed_at)).slice(0, 7) === monthStr
+      ).length;
+      labels.push(label); values.push(count);
+    }
+    return { labels, values };
+  })();
+
+  // Monthly hours (last 12 months)
+  const monthlyHours = (() => {
+    const labels = [], values = [];
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const label = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' }).format(d);
+      const monthStr = toDateInputValue(d).slice(0, 7);
+      let mins = 0;
+      allNormalized.forEach(t => {
+        normalizeTicket(t).sessions.forEach(s => {
+          if (s.start && toDateInputValue(new Date(s.start)).slice(0, 7) === monthStr)
+            mins += s.duration || 0;
+        });
+      });
+      labels.push(label); values.push(Math.round(mins / 60 * 10) / 10);
+    }
+    return { labels, values };
+  })();
+
+  // Employee completion rate comparison
+  const empCompletionRate = {
+    labels: employeeStats.map(e => e.name),
+    values: employeeStats.map(e => e.completionRate)
+  };
+
+  // Employee hours comparison
+  const empHours = {
+    labels: employeeStats.map(e => e.name),
+    values: employeeStats.map(e => e.hours)
+  };
+
+  // Employee ticket count stacked (completed vs pending)
+  const empTicketStack = {
+    labels: employeeStats.map(e => e.name),
+    completed: employeeStats.map(e => e.completed),
+    pending: employeeStats.map(e => e.total - e.completed)
+  };
+
+  // Category distribution (team-wide)
+  const catBuckets = groupBy(allNormalized, t => t.category || 'General');
+  const categoryDistribution = {
+    labels: Object.keys(catBuckets),
+    values: Object.keys(catBuckets).map(k => catBuckets[k].length)
+  };
+
+  // Priority distribution (team-wide)
+  const prioBuckets = groupBy(allNormalized, t => t.priority || 'Medium');
+  const priorityDistribution = {
+    labels: Object.keys(prioBuckets),
+    values: Object.keys(prioBuckets).map(k => prioBuckets[k].length)
+  };
+
+  // Daily team hours (current month, all days)
+  const dailyHoursMap = groupSessionsByDate(allNormalized);
+  const dailyTeamHours = {
+    labels: currentMonthDays.map(d => String(d.getDate())),
+    values: currentMonthDays.map(d => Math.round((dailyHoursMap.get(toDateInputValue(d)) || 0) / 60 * 10) / 10)
+  };
+
+  // Avg completion time per employee (minutes)
+  const empAvgDuration = {
+    labels: employeeStats.map(e => e.name),
+    values: employeeStats.map(e => e.avgMins)
+  };
+
+  // Ticket aging (team-wide open tickets)
+  const agingData = buildTicketAgingData(allNormalized);
+
+  // Top KPIs
+  const topPerformer = employeeStats.reduce((best, e) =>
+    !best || e.completionRate > best.completionRate ? e : best, null);
+  const mostActiveEmployee = employeeStats.reduce((best, e) =>
+    !best || e.hours > best.hours ? e : best, null);
+
+  return {
+    employeeStats,
+    kpis: {
+      totalEmployees: nonAdmins.length,
+      totalTickets: allNormalized.length,
+      completedTickets: allNormalized.filter(t => t.status === STATUSES.COMPLETED).length,
+      activeNow: allNormalized.filter(t => t.status === STATUSES.WORKING).length,
+      totalHours: Math.round(sum(allNormalized, t => getTicketMinutes(t)) / 60 * 10) / 10,
+      teamCompletionRate: allNormalized.length
+        ? Math.round((allNormalized.filter(t => t.status === STATUSES.COMPLETED).length / allNormalized.length) * 100)
+        : 0,
+      topPerformer: topPerformer?.name || '—',
+      mostActiveEmployee: mostActiveEmployee?.name || '—'
+    },
+    charts: {
+      dailyTeamCompletion,
+      monthlyCompletion,
+      monthlyHours,
+      empCompletionRate,
+      empHours,
+      empTicketStack,
+      categoryDistribution,
+      priorityDistribution,
+      dailyTeamHours,
+      empAvgDuration,
+      statusDistribution: {
+        labels: Object.keys(statusCounts),
+        values: Object.values(statusCounts)
+      },
+      ticketAging: agingData
+    }
+  };
+}
+
 export function formatExtremeTicket(ticket) {
   if (!ticket) return '—';
   return `${ticket.title} (${formatMinutes(getTicketMinutes(ticket))})`;

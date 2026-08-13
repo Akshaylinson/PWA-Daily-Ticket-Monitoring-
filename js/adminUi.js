@@ -395,6 +395,168 @@ export function renderTeamKPIs(analytics) {
   `;
 }
 
+export function renderAdminAnalyticsPage(adminAnalytics) {
+  const { kpis, charts } = adminAnalytics;
+  return `
+    <div class="space-y-5">
+      <!-- KPI Row -->
+      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        ${[
+          { label: 'Total Employees', value: kpis.totalEmployees, icon: 'users', color: 'bg-teal-50 text-teal-600' },
+          { label: 'Team Completion Rate', value: `${kpis.teamCompletionRate}%`, icon: 'percent', color: 'bg-emerald-50 text-emerald-600' },
+          { label: 'Total Hours Logged', value: `${kpis.totalHours}h`, icon: 'clock-4', color: 'bg-blue-50 text-blue-600' },
+          { label: 'Active Right Now', value: kpis.activeNow, icon: 'activity', color: 'bg-amber-50 text-amber-600' },
+          { label: 'Total Tickets', value: kpis.totalTickets, icon: 'ticket', color: 'bg-sky-50 text-sky-600' },
+          { label: 'Completed Tickets', value: kpis.completedTickets, icon: 'badge-check', color: 'bg-emerald-50 text-emerald-600' },
+          { label: 'Top Performer', value: kpis.topPerformer, icon: 'trophy', color: 'bg-amber-50 text-amber-600' },
+          { label: 'Most Active (Hours)', value: kpis.mostActiveEmployee, icon: 'flame', color: 'bg-rose-50 text-rose-600' }
+        ].map(card => `
+          <div class="kpi-card glass-strong rounded-2xl p-5 flex flex-col gap-3">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0 flex-1">
+                <div class="section-label">${escapeHtml(card.label)}</div>
+                <div class="kpi-value mt-2 truncate">${escapeHtml(String(card.value))}</div>
+              </div>
+              <div class="flex-shrink-0 rounded-xl p-2.5 ${card.color}" style="box-shadow:0 2px 8px rgba(0,0,0,0.06)">
+                <i data-lucide="${card.icon}" class="h-5 w-5"></i>
+              </div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
+      <!-- Row 1: Daily Team Completions -->
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Daily Team Completions (This Month)</h2>
+        <p class="mt-1 text-sm text-ink-500">Total tickets completed per day across all employees this month.</p>
+        <div class="chart-frame mt-4"><canvas id="admin-daily-completions"></canvas></div>
+      </section>
+
+      <!-- Row 2: Daily Team Hours -->
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Daily Team Hours (This Month)</h2>
+        <p class="mt-1 text-sm text-ink-500">Total hours logged by the team each day this month.</p>
+        <div class="chart-frame mt-4"><canvas id="admin-daily-hours"></canvas></div>
+      </section>
+
+      <!-- Row 3: Monthly Completions -->
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Monthly Completions (12 months)</h2>
+        <p class="mt-1 text-sm text-ink-500">Tickets completed per month — year-over-year trend.</p>
+        <div class="chart-frame mt-4"><canvas id="admin-monthly-completions"></canvas></div>
+      </section>
+
+      <!-- Row 4: Monthly Hours -->
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Monthly Hours Logged (12 months)</h2>
+        <p class="mt-1 text-sm text-ink-500">Total team hours logged per month.</p>
+        <div class="chart-frame mt-4"><canvas id="admin-monthly-hours"></canvas></div>
+      </section>
+
+      <!-- Row 5: Employee Completion Rate -->
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Completion Rate per Employee</h2>
+        <p class="mt-1 text-sm text-ink-500">Percentage of assigned tickets completed by each employee.</p>
+        <div class="chart-frame mt-4"><canvas id="admin-emp-completion-rate"></canvas></div>
+      </section>
+
+      <!-- Row 6: Employee Hours -->
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Hours Logged per Employee</h2>
+        <p class="mt-1 text-sm text-ink-500">Total hours each employee has logged across all tickets.</p>
+        <div class="chart-frame mt-4"><canvas id="admin-emp-hours"></canvas></div>
+      </section>
+
+      <!-- Row 7: Employee Ticket Stack -->
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Tickets per Employee (Completed vs Pending)</h2>
+        <p class="mt-1 text-sm text-ink-500">Stacked view of completed and remaining tickets per person.</p>
+        <div class="chart-frame mt-4"><canvas id="admin-emp-ticket-stack"></canvas></div>
+      </section>
+
+      <!-- Row 8: Avg Duration per Employee -->
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Avg Completion Time per Employee</h2>
+        <p class="mt-1 text-sm text-ink-500">Average minutes to complete a ticket per employee.</p>
+        <div class="chart-frame mt-4"><canvas id="admin-emp-avg-duration"></canvas></div>
+      </section>
+
+      <!-- Row 9 & 10: Status Distribution + Ticket Aging (2 per row) -->
+      <section class="grid gap-5 xl:grid-cols-2">
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Ticket Status Distribution</h2>
+          <p class="mt-1 text-sm text-ink-500">Current breakdown of all tickets by status.</p>
+          <div class="chart-frame mt-4"><canvas id="admin-status-distribution"></canvas></div>
+        </div>
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Ticket Aging (Open Tickets)</h2>
+          <p class="mt-1 text-sm text-ink-500">How long Planned/Paused tickets have been waiting.</p>
+          <div class="chart-frame mt-4"><canvas id="admin-ticket-aging"></canvas></div>
+        </div>
+      </section>
+
+      <!-- Row 11 & 12: Category + Priority Distribution (2 per row) -->
+      <section class="grid gap-5 xl:grid-cols-2">
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Category Distribution (Team)</h2>
+          <p class="mt-1 text-sm text-ink-500">How tickets are spread across categories.</p>
+          <div class="chart-frame mt-4"><canvas id="admin-category-dist"></canvas></div>
+        </div>
+        <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Priority Distribution (Team)</h2>
+          <p class="mt-1 text-sm text-ink-500">Ticket count by priority level across the team.</p>
+          <div class="chart-frame mt-4"><canvas id="admin-priority-dist"></canvas></div>
+        </div>
+      </section>
+
+      <!-- Employee Performance Table -->
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <h2 class="text-xl font-semibold text-ink-900">Employee Performance Summary</h2>
+        <p class="mt-1 text-sm text-ink-500">Detailed breakdown of each employee's ticket activity and efficiency.</p>
+        <div class="mt-5 overflow-auto rounded-xl border border-ink-100 bg-white/95 scrollbar-thin">
+          <table class="min-w-full divide-y divide-ink-100/80 text-sm">
+            <thead class="table-head">
+              <tr class="text-left text-xs uppercase tracking-[0.2em] text-ink-500">
+                <th class="px-4 py-4">Employee</th>
+                <th class="px-4 py-4">Total</th>
+                <th class="px-4 py-4">Completed</th>
+                <th class="px-4 py-4">Working</th>
+                <th class="px-4 py-4">Paused</th>
+                <th class="px-4 py-4">Planned</th>
+                <th class="px-4 py-4">Hours</th>
+                <th class="px-4 py-4">Avg Time</th>
+                <th class="px-4 py-4">Rate</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${adminAnalytics.employeeStats.length ? adminAnalytics.employeeStats.map(e => `
+                <tr class="border-t border-ink-200/80">
+                  <td class="px-4 py-4 font-semibold text-ink-900">${escapeHtml(e.name)}</td>
+                  <td class="px-4 py-4">${e.total}</td>
+                  <td class="px-4 py-4 text-emerald-700 font-semibold">${e.completed}</td>
+                  <td class="px-4 py-4 text-amber-700">${e.working}</td>
+                  <td class="px-4 py-4 text-violet-700">${e.paused}</td>
+                  <td class="px-4 py-4 text-sky-700">${e.planned}</td>
+                  <td class="px-4 py-4">${e.hours}h</td>
+                  <td class="px-4 py-4">${e.avgMins}m</td>
+                  <td class="px-4 py-4">
+                    <div class="flex items-center gap-2">
+                      <div class="h-2 w-16 overflow-hidden rounded-full bg-ink-100">
+                        <div class="h-full rounded-full bg-teal-600" style="width:${e.completionRate}%"></div>
+                      </div>
+                      <span class="text-xs font-semibold text-teal-700">${e.completionRate}%</span>
+                    </div>
+                  </td>
+                </tr>
+              `).join('') : `<tr><td colspan="9" class="px-4 py-8 text-center text-sm text-ink-400">No employee data yet.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  `;
+}
+
 export function renderWorkloadChart(employees, tickets) {
   const rows = employees.filter(e => e.role !== 'admin').map(emp => {
     const empTickets = tickets.filter(t => t.employee_uuid === emp.uuid);
