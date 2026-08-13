@@ -6,7 +6,7 @@ import { destroyAllCharts, renderCharts } from './chartManager.js';
 import { listTickets, getHistoryEntries } from './ticketManager.js';
 import { listJournalEntries } from './journalManager.js';
 import { listStickyNotes } from './stickyNotesManager.js';
-import { getAll, getByKey, getSettingsMap, getPresenceEntries, openDB, put } from './db.js';
+import { getAll, getByKey, getSettingsMap, getPresenceEntries, openDB, put, remove } from './db.js';
 import { STORES, DEFAULT_SETTINGS } from './constants.js';
 import { startAutoSync, syncNow } from './sync.js';
 const root = document.getElementById('app');
@@ -475,9 +475,26 @@ async function handleClick(event) {
     const emp = state.employees.find(e => e.uuid === uuid);
     if (!emp) return;
     openModal(renderModal({ title: 'Edit Employee', body: renderEmployeeModal(emp), footer: `
+      <button data-action="delete-employee" data-uuid="${escapeHtml(emp.uuid)}" class="control mr-auto px-4 py-3 text-sm font-semibold text-rose-600 border-rose-200 hover:bg-rose-50">Delete</button>
       <button data-action="close-modal" class="control px-4 py-3 text-sm font-semibold">Cancel</button>
       <button data-action="save-employee" class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Save Changes</button>
     ` }));
+    return;
+  }
+
+  if (action === 'delete-employee') {
+    const empUuid = node.dataset.uuid;
+    const emp = state.employees.find(e => e.uuid === empUuid);
+    if (!emp) return;
+    if (!confirm(`Delete "${emp.employee_name}"? This will permanently remove the employee and cannot be undone.`)) return;
+    remove(STORES.employees, empUuid)
+      .then(async () => {
+        state.employees = state.employees.filter(e => e.uuid !== empUuid);
+        closeModal();
+        await refreshAdminData();
+        toast('Employee deleted.', 'success');
+      })
+      .catch(err => toast(err.message || 'Failed to delete employee.', 'danger'));
     return;
   }
 
