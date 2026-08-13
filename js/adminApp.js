@@ -6,7 +6,7 @@ import { destroyAllCharts, renderCharts } from './chartManager.js';
 import { listTickets, getHistoryEntries } from './ticketManager.js';
 import { listJournalEntries } from './journalManager.js';
 import { listStickyNotes } from './stickyNotesManager.js';
-import { getAll, getByKey, getSettingsMap, getPresenceEntries, openDB, put, remove } from './db.js';
+import { getAll, getByKey, getSettingsMap, getPresenceEntries, openDB, put, remove, upsertSettings } from './db.js';
 import { STORES, DEFAULT_SETTINGS } from './constants.js';
 import { startAutoSync, syncNow } from './sync.js';
 const root = document.getElementById('app');
@@ -241,30 +241,101 @@ function analyticsPage() {
 
 function settingsPage() {
   const profile = state.profile || state.session || {};
+  const s = state.settings;
   return `
-    <div class="max-w-xl">
+    <div class="space-y-5">
+      <div class="grid gap-5 xl:grid-cols-2">
+        <!-- Admin Profile -->
+        <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Admin Profile</h2>
+          <p class="mt-1 text-sm text-ink-500">Update your admin account name and password.</p>
+          <form id="admin-profile-form" class="mt-5 space-y-4">
+            <div>
+              <label class="mb-2 block text-sm font-semibold text-ink-700">Full Name</label>
+              <input name="employee_name" class="control w-full px-4 py-3" value="${escapeHtml(profile.employee_name || '')}" required />
+            </div>
+            <div>
+              <label class="mb-2 block text-sm font-semibold text-ink-700">Username</label>
+              <input name="username" class="control w-full px-4 py-3" value="${escapeHtml(profile.username || '')}" required />
+            </div>
+            <div class="grid gap-4 md:grid-cols-2">
+              <div>
+                <label class="mb-2 block text-sm font-semibold text-ink-700">New Password</label>
+                <input name="password" type="password" class="control w-full px-4 py-3" placeholder="Leave blank to keep" />
+              </div>
+              <div>
+                <label class="mb-2 block text-sm font-semibold text-ink-700">Confirm Password</label>
+                <input name="confirm_password" type="password" class="control w-full px-4 py-3" placeholder="Repeat new password" />
+              </div>
+            </div>
+            <div class="flex items-center gap-3 rounded-2xl border border-amber-100 bg-amber-50/60 px-4 py-3">
+              <i data-lucide="shield" class="h-4 w-4 flex-shrink-0 text-amber-600"></i>
+              <span class="text-xs font-semibold text-amber-700">Admin account — changes apply to your login credentials.</span>
+            </div>
+            <button class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Save Profile</button>
+          </form>
+        </section>
+
+        <!-- Team Preferences -->
+        <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">Team Preferences</h2>
+          <p class="mt-1 text-sm text-ink-500">These settings affect analytics calculations and ticket defaults across the admin panel.</p>
+          <form id="admin-settings-form" class="mt-5 space-y-4">
+            <div class="grid gap-4 md:grid-cols-2">
+              <div>
+                <label class="mb-2 block text-sm font-semibold text-ink-700">Workday Target (minutes)</label>
+                <input name="workdayTargetMinutes" type="number" min="1" class="control w-full px-4 py-3" value="${Number(s.workdayTargetMinutes || 480)}" />
+              </div>
+              <div>
+                <label class="mb-2 block text-sm font-semibold text-ink-700">Week Starts On</label>
+                <select name="weekStartsOn" class="control w-full px-4 py-3">
+                  <option value="0" ${Number(s.weekStartsOn) === 0 ? 'selected' : ''}>Sunday</option>
+                  <option value="1" ${Number(s.weekStartsOn) === 1 ? 'selected' : ''}>Monday</option>
+                </select>
+              </div>
+              <div>
+                <label class="mb-2 block text-sm font-semibold text-ink-700">Default Priority</label>
+                <select name="defaultPriority" class="control w-full px-4 py-3">
+                  ${['Low','Medium','High','Critical'].map(p => `<option value="${p}" ${s.defaultPriority === p ? 'selected' : ''}>${p}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="mb-2 block text-sm font-semibold text-ink-700">Default Category</label>
+                <select name="defaultCategory" class="control w-full px-4 py-3">
+                  ${['General','Development','Testing','Design','Documentation','Support','Meeting','Research','Maintenance'].map(c => `<option value="${escapeHtml(c)}" ${s.defaultCategory === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 pt-1">
+              <button type="button" data-action="sync-now" class="control inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold text-ink-700">
+                <i data-lucide="refresh-cw" class="h-4 w-4"></i>
+                <span>Sync now</span>
+              </button>
+              <button class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Save Preferences</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <!-- Local Data Overview -->
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
-        <h2 class="text-xl font-semibold text-ink-900">Admin Profile</h2>
-        <p class="mt-1 text-sm text-ink-500">Your admin account details.</p>
-        <div class="mt-5 space-y-3">
-          <div class="rounded-2xl border border-ink-200 bg-white/80 p-4">
-            <div class="text-xs font-semibold uppercase tracking-wide text-ink-500">Name</div>
-            <div class="mt-1 font-semibold text-ink-900">${escapeHtml(profile.employee_name || '—')}</div>
-          </div>
-          <div class="rounded-2xl border border-ink-200 bg-white/80 p-4">
-            <div class="text-xs font-semibold uppercase tracking-wide text-ink-500">Role</div>
-            <div class="mt-1 font-semibold text-amber-700">Admin</div>
-          </div>
-          <div class="rounded-2xl border border-ink-200 bg-white/80 p-4">
-            <div class="text-xs font-semibold uppercase tracking-wide text-ink-500">Local journal days</div>
-            <div class="mt-1 font-semibold text-ink-900">${state.journalEntries.length}</div>
-          </div>
-        </div>
-        <div class="mt-5 flex flex-wrap gap-3">
-          <button type="button" data-action="sync-now" class="control inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold text-ink-700">
-            <i data-lucide="refresh-cw" class="h-4 w-4"></i>
-            <span>Sync now</span>
-          </button>
+        <h2 class="text-xl font-semibold text-ink-900">Local Data Overview</h2>
+        <p class="mt-1 text-sm text-ink-500">What is currently stored in IndexedDB on this browser.</p>
+        <div class="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          ${[
+            { label: 'Employees', value: state.employees.length, icon: 'users' },
+            { label: 'Tickets', value: state.tickets.length, icon: 'ticket' },
+            { label: 'Journal Entries', value: state.journalEntries.length, icon: 'notebook-text' },
+            { label: 'Presence Entries', value: state.presence.length, icon: 'activity' }
+          ].map(card => `
+            <div class="rounded-2xl border border-ink-200 bg-white/80 p-4">
+              <div class="flex items-center justify-between gap-3">
+                <div class="text-xs font-semibold uppercase tracking-wide text-ink-500">${escapeHtml(card.label)}</div>
+                <i data-lucide="${card.icon}" class="h-4 w-4 text-teal-600"></i>
+              </div>
+              <div class="mt-2 text-2xl font-bold text-ink-900">${card.value}</div>
+            </div>
+          `).join('')}
         </div>
       </section>
     </div>
@@ -301,6 +372,42 @@ async function saveTicketLocal(ticket) {
     ? state.tickets.map((item) => String(item.id) === String(normalized.id) ? normalized : item)
     : [...state.tickets, normalized];
   return normalized;
+}
+
+async function handleAdminProfileSave(form) {
+  const fd = new FormData(form);
+  const employeeName = (fd.get('employee_name') || '').trim();
+  const username = (fd.get('username') || '').trim();
+  const password = fd.get('password') || '';
+  const confirmPassword = fd.get('confirm_password') || '';
+  if (!employeeName || !username) { toast('Name and username are required.', 'warning'); return; }
+  if (password && password !== confirmPassword) { toast('Passwords do not match.', 'warning'); return; }
+  const existing = state.employees.find(e => e.uuid === state.session.uuid);
+  if (!existing) { toast('Admin account not found in local DB.', 'danger'); return; }
+  const updated = { ...existing, employee_name: employeeName, username: username.toLowerCase(), _dirty: true };
+  if (password) updated.password = password;
+  await saveEmployeeLocal(updated);
+  const sess = JSON.parse(sessionStorage.getItem('ewt-session') || '{}');
+  sess.employee_name = employeeName;
+  sessionStorage.setItem('ewt-session', JSON.stringify(sess));
+  state.session = sess;
+  await refreshAdminData();
+  toast('Profile saved.', 'success');
+  syncNow({ emitEvent: false }).catch(() => {});
+}
+
+async function handleAdminSettingsSave(form) {
+  const fd = new FormData(form);
+  state.settings = {
+    ...state.settings,
+    workdayTargetMinutes: Number(fd.get('workdayTargetMinutes') || 480),
+    weekStartsOn: Number(fd.get('weekStartsOn') || 1),
+    defaultPriority: fd.get('defaultPriority') || 'Medium',
+    defaultCategory: fd.get('defaultCategory') || 'General'
+  };
+  await upsertSettings({ ...state.settings, _dirty: true });
+  await refreshAdminData();
+  toast('Preferences saved.', 'success');
 }
 
 function pageContent() {
@@ -604,9 +711,20 @@ function handleInput(event) {
   if (ticketFields.includes(field)) { state[field] = node.value; renderApp(); }
 }
 
+function handleSubmit(event) {
+  if (event.target.id === 'admin-profile-form') {
+    event.preventDefault();
+    handleAdminProfileSave(event.target).catch(err => toast(err.message || 'Failed to save profile.', 'danger'));
+  } else if (event.target.id === 'admin-settings-form') {
+    event.preventDefault();
+    handleAdminSettingsSave(event.target).catch(err => toast(err.message || 'Failed to save preferences.', 'danger'));
+  }
+}
+
 function bindEvents() {
   document.addEventListener('click', handleClick);
   document.addEventListener('input', handleInput);
+  document.addEventListener('submit', handleSubmit);
   window.addEventListener('hashchange', () => {
     if (!state.session) return;
     refreshAdminData().catch(() => renderApp());
