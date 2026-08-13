@@ -2332,8 +2332,9 @@ function bindGlobalEvents() {
     if (state.authenticated) renderApp();
   });
   window.addEventListener('ewt-sync', (event) => {
-    if (event.detail?.status === 'synced' && state.authenticated) {
-      reloadAndRender().catch(() => {});
+    if (!state.authenticated) return;
+    if (event.detail?.status === 'error') {
+      toast(event.detail?.error || 'Background sync failed.', 'warning');
     }
   });
   setInterval(() => {
