@@ -85,14 +85,32 @@ function renderAdminSidebar(activeRoute, user) {
   `;
 }
 
-export function renderEmployeeTable(employees, onAction) {
-  if (!employees.length) {
+export function renderEmployeeTable(employees, { sortByDate = false } = {}) {
+  const admins = employees.filter(e => e.role === 'admin')
+    .sort((a, b) => a.employee_name.localeCompare(b.employee_name));
+  const others = employees.filter(e => e.role !== 'admin');
+  const sortedOthers = sortByDate
+    ? [...others].sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    : [...others].sort((a, b) => a.employee_name.localeCompare(b.employee_name));
+  const list = [...admins, ...sortedOthers];
+
+  if (!list.length) {
     return `<div class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-ink-200 bg-ink-50/50 px-6 py-12 text-center">
       <h3 class="text-sm font-semibold text-ink-800">No employees yet</h3>
       <p class="mt-1 text-xs text-ink-400">Create the first employee account.</p>
     </div>`;
   }
-  return `
+
+  const sortBar = `
+    <div class="flex items-center gap-2 mb-5">
+      <button data-action="toggle-emp-sort" class="control inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold ${sortByDate ? 'border-teal-400 text-teal-700 bg-teal-50' : ''}">
+        <i data-lucide="calendar" class="h-3.5 w-3.5"></i>
+        ${sortByDate ? 'Sorted by: Recently joined' : 'Sort by: Recently joined'}
+      </button>
+    </div>
+  `;
+
+  return sortBar + `
     <div class="overflow-auto rounded-xl border border-ink-100 bg-white/95 scrollbar-thin">
       <table class="min-w-full divide-y divide-ink-100/80 text-sm">
         <thead class="table-head">
@@ -100,13 +118,13 @@ export function renderEmployeeTable(employees, onAction) {
             <th class="px-4 py-4">Name</th>
             <th class="px-4 py-4">Username</th>
             <th class="px-4 py-4">Role</th>
-            <th class="px-4 py-4">Created</th>
+            <th class="px-4 py-4">Joined</th>
             <th class="px-4 py-4">Actions</th>
           </tr>
         </thead>
         <tbody>
-          ${employees.map((emp) => `
-            <tr class="border-t border-ink-200/80 align-top">
+          ${list.map((emp) => `
+            <tr class="border-t border-ink-200/80 align-top ${emp.role === 'admin' ? 'bg-amber-50/40' : ''}">
               <td class="px-4 py-4 font-semibold text-ink-900">${escapeHtml(emp.employee_name)}</td>
               <td class="px-4 py-4 text-ink-600">${escapeHtml(emp.username)}</td>
               <td class="px-4 py-4">

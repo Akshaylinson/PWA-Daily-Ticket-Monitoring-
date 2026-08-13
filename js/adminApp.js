@@ -22,7 +22,8 @@ const state = {
   presence: [],
   profile: null,
   route: 'dashboard',
-  modal: null
+  modal: null,
+  empSortByDate: false
 };
 
 function getSession() {
@@ -139,7 +140,7 @@ function employeesPage() {
           </div>
           <button data-action="new-employee" class="btn-primary rounded-xl px-3.5 py-2 text-xs font-semibold text-white">Add Employee</button>
         </div>
-        <div class="mt-5">${renderEmployeeTable(state.employees)}</div>
+        <div class="mt-5">${renderEmployeeTable(state.employees, { sortByDate: state.empSortByDate })}</div>
       </section>
     </div>
   `;
@@ -287,6 +288,10 @@ async function handleClick(event) {
   const node = event.target.closest('[data-action]');
   if (!node) return;
   const { action, uuid, name } = node.dataset;
+
+  if (action === 'toggle-emp-sort') { state.empSortByDate = !state.empSortByDate; renderApp(); return; }
+
+  if (action === 'clear-emp-filter') { state.empDateFrom = ''; state.empDateTo = ''; renderApp(); return; }
 
   if (action === 'close-modal') { closeModal(); return; }
 
