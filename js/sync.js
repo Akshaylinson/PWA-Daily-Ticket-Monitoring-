@@ -121,7 +121,7 @@ async function pushEmployees() {
 async function pushTickets(sess) {
   const tickets = await getAll(STORES.tickets);
   let failed = false;
-  for (const ticket of tickets.filter((item) => item._dirty)) {
+  for (const ticket of tickets.filter((item) => item._dirty && item.source !== 'self')) {
     try {
       if (ticket._deleted) {
         if (!ticket._new) ok(await apiDeleteTicket({ id: ticket.id }));
@@ -147,8 +147,13 @@ async function pushTickets(sess) {
 
 async function pushHistory(sess) {
   const entries = await getAll(STORES.history);
+  const selfTicketIds = new Set(
+    (await getAll(STORES.tickets))
+      .filter((ticket) => ticket.source === 'self')
+      .map((ticket) => String(ticket.id))
+  );
   let failed = false;
-  for (const entry of entries.filter((item) => item._dirty)) {
+  for (const entry of entries.filter((item) => item._dirty && !selfTicketIds.has(String(item.ticket_id)))) {
     try {
       const payload = { ...cleanRecord(entry), employee_uuid: entry.employee_uuid || sess.uuid };
       ok(await apiAddHistory(payload));
@@ -293,7 +298,9 @@ async function pullTickets(sess) {
   const localMap = new Map((await getAll(STORES.tickets)).map((ticket) => [String(ticket.id), ticket]));
   for (const ticket of remote) {
     const local = localMap.get(String(ticket.id));
-    if (!local || !local._dirty) await put(STORES.tickets, { ...ticket, _dirty: false, _new: false, _deleted: false });
+    // Never overwrite self-created tickets with remote data
+    if (local?.source === 'self') continue;
+    if (!local || !local._dirty) await put(STORES.tickets, { ...ticket, source: 'admin', _dirty: false, _new: false, _deleted: false });
   }
 }
 

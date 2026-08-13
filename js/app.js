@@ -133,16 +133,15 @@ function sortTickets(list, sort) {
 
 function filterTickets(list, filters) {
   const query = normalizeText(filters.search || '').toLowerCase();
-  return sortTickets(
-    list.filter((ticket) => {
-      const statusMatch = filters.status === 'All' || ticket.status === filters.status;
-      const priorityMatch = filters.priority === 'All' || ticket.priority === filters.priority;
-      const categoryMatch = filters.category === 'All' || ticket.category === filters.category;
-      const textMatch = !query || ticketText(ticket).includes(query);
-      return statusMatch && priorityMatch && categoryMatch && textMatch;
-    }),
-    filters.sort
-  );
+  const filtered = list.filter((ticket) => {
+    const statusMatch = filters.status === 'All' || ticket.status === filters.status;
+    const priorityMatch = filters.priority === 'All' || ticket.priority === filters.priority;
+    const categoryMatch = filters.category === 'All' || ticket.category === filters.category;
+    const textMatch = !query || ticketText(ticket).includes(query);
+    return statusMatch && priorityMatch && categoryMatch && textMatch;
+  });
+  const sorted = sortTickets(filtered, filters.sort);
+  return [...sorted.filter(isAdminAssigned), ...sorted.filter(t => !isAdminAssigned(t))];
 }
 
 function filterHistory(list, filters) {
@@ -192,7 +191,7 @@ async function loadData() {
     listStickyNotes().catch(() => []),
     getSettingsMap().catch(() => ({}))
   ]);
-  state.tickets        = tickets.map(normalizeTicket);
+  state.tickets        = tickets.map(t => ({ ...normalizeTicket(t), source: t.source || null }));
   state.history        = history;
   state.journalEntries = journal;
   state.stickyNotes    = notes;
@@ -277,6 +276,10 @@ function ticketWorkClock(ticket) {
 function ticketTotalClock(ticket) {
   if (!ticket) return '00:00:00';
   return formatDurationClock(Math.max(0, Number(ticket.total_working_seconds || 0)));
+}
+
+function isAdminAssigned(ticket) {
+  return ticket.source === 'admin' || (ticket.assigned_by && ticket.assigned_by !== state.session?.uuid);
 }
 
 function isOverdue(ticket) {
@@ -492,12 +495,12 @@ function ticketRow(ticket) {
   actions.push(`<button data-action="edit-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Edit</button>`);
   actions.push(`<button data-action="delete-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold text-rose-700">Delete</button>`);
   return `
-    <tr class="border-t border-ink-200/80 align-top">
+    <tr class="${isAdminAssigned(ticket) ? 'border-t border-amber-200 bg-amber-50/40' : 'border-t border-ink-200/80'} align-top">
       <td class="px-4 py-4">
         <div class="flex items-center gap-2 flex-wrap">
           <button data-action="view-ticket" data-id="${ticket.id}" class="text-left font-semibold text-ink-900 hover:text-teal-700">${escapeHtml(ticket.title)}</button>
           ${isOverdue(ticket) ? overdueBadge() : ''}
-          ${ticket.assigned_by && ticket.assigned_by !== state.session?.uuid ? `<span class="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wide text-teal-700">Assigned</span>` : ''}
+          ${isAdminAssigned(ticket) ? `<span class="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wide text-amber-700">Admin Assigned</span>` : ''}
         </div>
         <div class="mt-1 text-xs text-ink-500">${escapeHtml(ticket.description || 'No description yet')}</div>
         ${progress ? `
@@ -992,7 +995,7 @@ function historyTable(list) {
 function ticketMiniList(list, emptyTitle, emptyBody, gridClass = 'ticket-mini-grid') {
   if (!list.length) return renderEmptyState(emptyTitle, emptyBody);
   return `<div class="${gridClass}">${list.map((ticket) => `
-    <article class="ticket-mini-card rounded-[1.6rem] border border-ink-200 bg-white/80 p-4 shadow-sm">
+    <article class="ticket-mini-card rounded-[1.6rem] border ${isAdminAssigned(ticket) ? 'border-amber-300 bg-amber-50/60' : 'border-ink-200 bg-white/80'} p-4 shadow-sm">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <button data-action="view-ticket" data-id="${ticket.id}" class="ticket-mini-title text-left font-semibold text-ink-900 hover:text-teal-700">${escapeHtml(ticket.title)}</button>
         ${statusPill(ticket.status)}
@@ -1024,7 +1027,7 @@ function ticketKanbanCard(ticket) {
   const desc = kanbanDescPreview(ticket.description);
   return `
     <article
-      class="kanban-card rounded-[1.5rem] border border-ink-200 bg-white/88 p-4 shadow-sm"
+      class="kanban-card rounded-[1.5rem] border ${isAdminAssigned(ticket) ? 'border-amber-300 bg-amber-50/60' : 'border-ink-200 bg-white/88'} p-4 shadow-sm"
       draggable="true"
       data-ticket-draggable="true"
       data-ticket-id="${ticket.id}"
@@ -1101,10 +1104,55 @@ function ticketKanbanBoard(list) {
   `;
 }
 
+function adminAssignedSection() {
+  const assigned = state.tickets.filter(t => isAdminAssigned(t) && t.status !== STATUSES.ARCHIVED);
+  if (!assigned.length) return "";
+  const sorted = [...assigned.filter(t => t.status !== STATUSES.COMPLETED), ...assigned.filter(t => t.status === STATUSES.COMPLETED)];
+  return `
+    <section class="glass-strong rounded-[1.9rem] border border-amber-200 p-5 md:p-6">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div class="flex items-center gap-2">
+            <i data-lucide="user-check" class="h-5 w-5 text-amber-600"></i>
+            <h2 class="text-xl font-semibold text-amber-900">Assigned by Admin</h2>
+            <span class="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-700">${sorted.length}</span>
+          </div>
+          <p class="mt-1 text-sm text-amber-700/80">These tickets were assigned to you by the admin and are synced from Google Sheets.</p>
+        </div>
+      </div>
+      <div class="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        ${sorted.map(ticket => {
+          const progress = subtaskProgress(ticket);
+          return `
+            <article class="rounded-[1.5rem] border border-amber-300 bg-amber-50/70 p-4">
+              <div class="flex items-start justify-between gap-2">
+                <button data-action="view-ticket" data-id="${ticket.id}" class="text-left font-semibold text-amber-900 hover:text-amber-700 leading-snug">${escapeHtml(ticket.title)}</button>
+                ${statusPill(ticket.status)}
+              </div>
+              <div class="mt-1 text-xs text-amber-700/70">${escapeHtml(ticket.category || "General")} &middot; ${escapeHtml(ticket.priority || "Medium")} &middot; ${escapeHtml(ticket.planned_date || "No date")}</div>
+              ${isOverdue(ticket) ? `<div class="mt-1">${overdueBadge()}</div>` : ""}
+              ${progress ? `<div class="mt-2 text-xs text-amber-700">${progress.done}/${progress.total} subtasks &mdash; ${progress.pct}%</div>` : ""}
+              <div class="mt-3 flex flex-wrap gap-2">
+                ${ticket.status === STATUSES.PLANNED ? `<button data-action="start-ticket" data-id="${ticket.id}" class="rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white">Start</button>` : ""}
+                ${ticket.status === STATUSES.WORKING ? `<button data-action="pause-ticket" data-id="${ticket.id}" class="control px-3 py-1.5 text-xs font-semibold">Pause</button>` : ""}
+                ${ticket.status === STATUSES.PAUSED ? `<button data-action="resume-ticket" data-id="${ticket.id}" class="rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white">Resume</button>` : ""}
+                ${ticket.status !== STATUSES.COMPLETED ? `<button data-action="complete-ticket" data-id="${ticket.id}" class="rounded-xl bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white">Complete</button>` : ""}
+                <button data-action="view-ticket" data-id="${ticket.id}" class="control px-3 py-1.5 text-xs font-semibold">Details</button>
+              </div>
+            </article>
+          `;
+        }).join("")}
+      </div>
+    </section>
+  `;
+}
+
 function dashboardPage() {
   const analytics = state.analytics;
   const kpis = analytics.kpis;
+  const adminAssignedCount = state.tickets.filter(t => isAdminAssigned(t) && t.status !== STATUSES.ARCHIVED).length;
   const cards = [
+    { label: 'Assigned by Admin', value: adminAssignedCount, icon: 'user-check', helper: 'Tickets assigned to you' },
     { label: 'Today Planned', value: kpis.plannedToday, icon: 'calendar-days', helper: 'Tickets planned for today' },
     { label: 'Working Now', value: kpis.workingNow, icon: 'activity', helper: 'Currently in progress' },
     { label: 'Completed Today', value: kpis.completedToday, icon: 'badge-check', helper: 'Finished this day' },
@@ -1168,6 +1216,7 @@ function dashboardPage() {
   return `
     <div class="space-y-5">
       ${renderStatCards(cards)}
+      ${adminAssignedSection()}
       <section class="grid gap-5 xl:grid-cols-[1.1fr_0.9fr]">
         <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
           <div class="flex items-center justify-between gap-4">
@@ -1720,8 +1769,10 @@ async function handleTicketSave(event) {
     renderApp();
     toast('Ticket updated.', 'success');
   } else {
-    const ticket = await createTicket({ ...payload, employee_uuid: state.session?.uuid, assigned_by: state.session?.uuid });
-    state.tickets = [...state.tickets, normalizeTicket(ticket)];
+    const ticket = await createTicket({ ...payload, employee_uuid: state.session?.uuid, assigned_by: state.session?.uuid, source: 'self' });
+    // Self-created tickets stay IDB-only — clear dirty flags so sync never pushes them
+    await put(STORES.tickets, { ...ticket, _dirty: false, _new: false, source: 'self' });
+    state.tickets = [...state.tickets, normalizeTicket({ ...ticket, source: 'self' })];
     renderApp();
     toast('Ticket created.', 'success');
   }
@@ -2293,7 +2344,10 @@ function bindGlobalEvents() {
 async function init() {
   updateAuthStateFromSession();
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./service-worker.js').catch(() => {});
+    navigator.serviceWorker
+      .register('./service-worker.js', { updateViaCache: 'none' })
+      .then((registration) => registration.update().catch(() => {}))
+      .catch(() => {});
   }
   bindGlobalEvents();
   await syncNow({ emitEvent: false }).catch(() => {});

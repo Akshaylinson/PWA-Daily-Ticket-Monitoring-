@@ -1,4 +1,4 @@
-const CACHE_NAME = 'employee-work-tracker-v6';
+const CACHE_NAME = 'employee-work-tracker-v8';
 const SCOPE_URL = new URL('./', self.registration.scope);
 const APP_URL = (path) => new URL(path, SCOPE_URL).href;
 const APP_SHELL = [
@@ -63,17 +63,18 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith((async () => {
-    const cached = await caches.match(request);
-    if (cached) {
-      return cached;
-    }
-
     try {
       const response = await fetch(request);
-      const cache = await caches.open(CACHE_NAME);
-      cache.put(request, response.clone());
+      if (request.url.startsWith(SCOPE_URL.href)) {
+        const cache = await caches.open(CACHE_NAME);
+        cache.put(request, response.clone());
+      }
       return response;
     } catch (error) {
+      const cached = await caches.match(request);
+      if (cached) {
+        return cached;
+      }
       if (request.mode === 'navigate') {
         return caches.match(APP_URL('index.html'));
       }

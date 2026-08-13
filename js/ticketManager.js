@@ -47,6 +47,7 @@ export function normalizeTicket(ticket = {}) {
     id: ticket.id,
     employee_uuid: ticket.employee_uuid || null,
     assigned_by: ticket.assigned_by || null,
+    source: ticket.source || null,
     _dirty: ticket._dirty || false,
     _new: ticket._new || false,
     _deleted: ticket._deleted || false,
@@ -436,9 +437,10 @@ export async function duplicateForTomorrow(id) {
   });
   clone.id = uid();
   clone.employee_uuid = ticket.employee_uuid || employeeUuid();
-  clone.assigned_by = ticket.assigned_by || employeeUuid();
-  clone._dirty = true;
-  clone._new = true;
+  clone.assigned_by = employeeUuid();
+  clone.source = 'self';
+  clone._dirty = false;
+  clone._new = false;
   await put(STORES.tickets, clone);
   const newId = clone.id;
   await recordHistory({
