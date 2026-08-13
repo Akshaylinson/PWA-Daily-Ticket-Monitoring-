@@ -1,4 +1,4 @@
-import { ADMIN_ROUTES, renderAdminShell, renderEmployeeTable, renderEmployeeModal, renderAssignModal, renderEditTicketModal, renderAllTicketsTable, renderTeamKPIs, renderWorkloadChart, renderAdminAnalyticsPage, renderRecordsPage, renderRecordModal } from './adminUi.js';
+import { ADMIN_ROUTES, renderAdminShell, renderEmployeeTable, renderEmployeeModal, renderAssignModal, renderAssignPage, renderEditTicketModal, renderAllTicketsTable, renderTeamKPIs, renderWorkloadChart, renderAdminAnalyticsPage, renderRecordsPage, renderRecordModal } from './adminUi.js';
 import { renderModal, renderToast, statusPill } from './ui.js';
 import { escapeHtml, normalizeText, todayISO, tomorrowISO, uid } from './utils.js';
 import { buildAnalytics, buildAdminAnalytics } from './analytics.js';
@@ -157,20 +157,7 @@ function employeesPage() {
 }
 
 function assignPage(preselectedUuid = '') {
-  return `
-    <div class="space-y-5">
-      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
-        <h2 class="text-xl font-semibold text-ink-900">Assign Ticket</h2>
-        <p class="mt-1 text-sm text-ink-500">Create a ticket and assign it to a team member.</p>
-        <div class="mt-5 max-w-2xl">
-          ${renderAssignModal(state.employees, preselectedUuid)}
-          <div class="mt-5 flex gap-3">
-            <button data-action="save-assign" class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Assign Ticket</button>
-          </div>
-        </div>
-      </section>
-    </div>
-  `;
+  return renderAssignPage(state.employees, state.tickets, preselectedUuid);
 }
 
 function allTicketsPage() {
@@ -739,8 +726,9 @@ async function handleClick(event) {
     const form = document.getElementById('assign-form');
     if (!form) return;
     const fd = new FormData(form);
+    const empUuid = (fd.get('employee_uuid') || '').trim();
     const payload = {
-      employee_uuid: fd.get('employee_uuid'),
+      employee_uuid: empUuid,
       title: normalizeText(fd.get('title')),
       description: normalizeText(fd.get('description')),
       category: fd.get('category') || 'General',
@@ -748,7 +736,8 @@ async function handleClick(event) {
       planned_date: fd.get('planned_date') || tomorrowISO(),
       assigned_by: state.session?.uuid
     };
-    if (!payload.employee_uuid || !payload.title) { toast('Employee and title are required.', 'warning'); return; }
+    if (!payload.employee_uuid) { toast('Please select an employee first.', 'warning'); return; }
+    if (!payload.title) { toast('Title is required.', 'warning'); return; }
     const ticket = {
       ...payload,
       id: uid(),
@@ -765,10 +754,10 @@ async function handleClick(event) {
     };
     saveTicketLocal(ticket)
       .then(async () => {
-        closeModal();
-
+        state.assignPreselect = '';
         await refreshAdminData();
         toast('Ticket assigned.', 'success');
+        syncNow({ emitEvent: false }).catch(() => {});
       })
       .catch(err => toast(err.message || 'Failed to assign ticket.', 'danger'));
     return;

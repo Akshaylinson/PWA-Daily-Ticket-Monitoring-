@@ -230,6 +230,103 @@ export function renderEditTicketModal(ticket, employees) {
 }
 
 
+export function renderAssignPage(employees = [], tickets = [], preselectedUuid = '') {
+  const nonAdmins = employees.filter(e => e.role !== 'admin');
+  const today = new Date().toISOString().slice(0, 10);
+  const assignedToday = tickets.filter(t => new Date(Number(t.created_timestamp) || t.created_timestamp).toISOString().slice(0, 10) === today).length;
+  const totalPending = tickets.filter(t => ['Planned','Working','Paused'].includes(t.status)).length;
+  const empStats = nonAdmins.map(emp => {
+    const et = tickets.filter(t => t.employee_uuid === emp.uuid);
+    return { ...emp, active: et.filter(t => t.status === 'Working').length, pending: et.filter(t => t.status === 'Planned' || t.status === 'Paused').length, completed: et.filter(t => t.status === 'Completed').length, total: et.length };
+  });
+  const recent = [...tickets].sort((a, b) => (Number(b.created_timestamp)||0) - (Number(a.created_timestamp)||0)).slice(0, 6);
+  const empMap = Object.fromEntries(employees.map(e => [e.uuid, e.employee_name]));
+  const pColors = { Critical:'bg-rose-50 text-rose-700 border-rose-200', High:'bg-orange-50 text-orange-700 border-orange-200', Medium:'bg-amber-50 text-amber-700 border-amber-200', Low:'bg-sky-50 text-sky-700 border-sky-200' };
+  return `
+    <div class="space-y-5">
+      <div class="grid gap-3 sm:grid-cols-3">
+        ${[{label:'Available Employees',value:nonAdmins.length,icon:'users',color:'bg-teal-50 text-teal-600'},{label:'Assigned Today',value:assignedToday,icon:'ticket-plus',color:'bg-blue-50 text-blue-600'},{label:'Team Pending',value:totalPending,icon:'clock-4',color:'bg-amber-50 text-amber-600'}].map(k=>`
+          <div class="kpi-card glass-strong rounded-2xl p-5 flex items-center gap-4">
+            <div class="flex-shrink-0 rounded-xl p-3 ${k.color}"><i data-lucide="${k.icon}" class="h-5 w-5"></i></div>
+            <div><div class="section-label">${escapeHtml(k.label)}</div><div class="kpi-value mt-1">${k.value}</div></div>
+          </div>`).join('')}
+      </div>
+      <div class="grid gap-5 xl:grid-cols-[1fr_360px]">
+        <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h2 class="text-xl font-semibold text-ink-900">New Assignment</h2>
+          <p class="mt-1 mb-5 text-sm text-ink-500">Fill in the details and assign the ticket to a team member.</p>
+          <form id="assign-form" class="space-y-4">
+            <div>
+              <label class="mb-2 block text-sm font-semibold text-ink-700">Assign To</label>
+              <select name="employee_uuid" class="control w-full px-4 py-3" required>
+                <option value="">Select employee…</option>
+                ${nonAdmins.map(emp => `<option value="${escapeHtml(emp.uuid)}" ${emp.uuid === preselectedUuid ? 'selected' : ''}>${escapeHtml(emp.employee_name)} (${escapeHtml(emp.username)})</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="mb-2 block text-sm font-semibold text-ink-700">Title</label>
+              <input name="title" class="control w-full px-4 py-3" placeholder="What needs to be done?" required />
+            </div>
+            <div>
+              <label class="mb-2 block text-sm font-semibold text-ink-700">Description</label>
+              <textarea name="description" class="control min-h-24 w-full px-4 py-3" placeholder="Optional details, context, or instructions…"></textarea>
+            </div>
+            <div class="grid gap-4 md:grid-cols-3">
+              <div>
+                <label class="mb-2 block text-sm font-semibold text-ink-700">Category</label>
+                <select name="category" class="control w-full px-4 py-3">${CATEGORIES.map(c=>`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}</select>
+              </div>
+              <div>
+                <label class="mb-2 block text-sm font-semibold text-ink-700">Priority</label>
+                <select name="priority" class="control w-full px-4 py-3">${PRIORITIES.map(p=>`<option value="${p}" ${p==='Medium'?'selected':''}>${p}</option>`).join('')}</select>
+              </div>
+              <div>
+                <label class="mb-2 block text-sm font-semibold text-ink-700">Planned Date</label>
+                <input name="planned_date" type="date" class="control w-full px-4 py-3" required />
+              </div>
+            </div>
+            <div class="pt-1">
+              <button data-action="save-assign" type="button" class="btn-primary rounded-2xl px-5 py-3 text-sm font-semibold text-white inline-flex items-center gap-2">
+                <i data-lucide="ticket-plus" class="h-4 w-4"></i> Assign Ticket
+              </button>
+            </div>
+          </form>
+        </section>
+        <div class="flex flex-col gap-5">
+          <section class="glass-strong rounded-[1.9rem] p-5">
+            <h3 class="section-label mb-4">Team Workload</h3>
+            ${empStats.length ? `<div class="space-y-2">${empStats.map(emp => {
+              const pct = emp.total ? Math.round((emp.completed/emp.total)*100) : 0;
+              return `<div class="rounded-xl border border-ink-100 bg-white/80 px-3 py-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-sm font-semibold text-ink-900 truncate">${escapeHtml(emp.employee_name)}</span>
+                  <span class="text-xs font-semibold text-teal-700 flex-shrink-0">${pct}%</span>
+                </div>
+                <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-ink-100"><div class="h-full rounded-full bg-teal-500" style="width:${pct}%"></div></div>
+                <div class="mt-1 flex gap-2 text-[0.65rem] text-ink-400"><span>${emp.active} active</span><span>·</span><span>${emp.pending} pending</span><span>·</span><span>${emp.completed} done</span></div>
+              </div>`;
+            }).join('')}</div>` : '<p class="text-sm text-ink-400">No employees yet.</p>'}
+          </section>
+          <section class="glass-strong rounded-[1.9rem] p-5">
+            <h3 class="section-label mb-4">Recent Assignments</h3>
+            ${recent.length ? `<div class="space-y-2">${recent.map(t=>`
+              <div class="rounded-xl border border-ink-100 bg-white/80 px-3 py-2.5">
+                <div class="flex items-start justify-between gap-2">
+                  <span class="text-sm font-semibold text-ink-900 truncate">${escapeHtml(t.title)}</span>
+                  ${statusPill(t.status)}
+                </div>
+                <div class="mt-1 flex items-center gap-2 text-xs text-ink-400">
+                  <span class="truncate">${escapeHtml(empMap[t.employee_uuid]||'—')}</span><span>·</span>
+                  <span class="rounded-full border px-1.5 py-0.5 text-[0.65rem] font-semibold ${pColors[t.priority]||pColors.Medium}">${escapeHtml(t.priority||'Medium')}</span>
+                </div>
+              </div>`).join('')}</div>` : '<p class="text-sm text-ink-400">No tickets assigned yet.</p>'}
+          </section>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 export function renderAssignModal(employees = [], preselectedUuid = '') {
   return `
     <form id="assign-form" class="space-y-4">
