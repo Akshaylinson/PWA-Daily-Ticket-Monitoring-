@@ -23,7 +23,14 @@ const state = {
   profile: null,
   route: 'dashboard',
   modal: null,
-  empSortByDate: false
+  empSortByDate: false,
+  ticketSearch: '',
+  ticketFilterEmployee: '',
+  ticketFilterCategory: '',
+  ticketFilterPriority: '',
+  ticketFilterStatus: '',
+  ticketFilterPlanned: '',
+  ticketSortBy: 'assigned-desc'
 };
 
 function getSession() {
@@ -164,25 +171,62 @@ function assignPage(preselectedUuid = '') {
 }
 
 function allTicketsPage() {
-  const [search, setSearch] = [state.ticketSearch || '', (v) => { state.ticketSearch = v; }];
-  const filtered = state.tickets.filter(t => {
-    if (!state.ticketSearch) return true;
-    return [t.title, t.category, t.status, t.priority].join(' ').toLowerCase().includes(state.ticketSearch.toLowerCase());
+  const q = (state.ticketSearch || '').toLowerCase();
+  const employees = state.employees.filter(e => e.role !== 'admin');
+  const uniqueCategories = [...new Set(state.tickets.map(t => t.category).filter(Boolean))];
+
+  let filtered = state.tickets.filter(t => {
+    if (q && ![t.title, t.category, t.status, t.priority].join(' ').toLowerCase().includes(q)) return false;
+    if (state.ticketFilterEmployee && t.employee_uuid !== state.ticketFilterEmployee) return false;
+    if (state.ticketFilterCategory && t.category !== state.ticketFilterCategory) return false;
+    if (state.ticketFilterPriority && t.priority !== state.ticketFilterPriority) return false;
+    if (state.ticketFilterStatus   && t.status   !== state.ticketFilterStatus)   return false;
+    if (state.ticketFilterPlanned  && t.planned_date !== state.ticketFilterPlanned) return false;
+    return true;
   });
+
+  const hasFilters = q || state.ticketFilterEmployee || state.ticketFilterCategory ||
+    state.ticketFilterPriority || state.ticketFilterStatus || state.ticketFilterPlanned;
+
   return `
     <div class="space-y-5">
-      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6 space-y-4">
-        <div>
-          <h2 class="text-xl font-semibold text-ink-900">All Tickets</h2>
-          <p class="mt-1 text-sm text-ink-500">Full team ticket view.</p>
-        </div>
-        <div class="relative">
-          <i data-lucide="search" class="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400"></i>
-          <input class="control w-full pl-10 pr-4 py-2.5 text-sm" data-field="ticketSearch" placeholder="Search tickets…" value="${escapeHtml(state.ticketSearch || '')}" />
+      <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+        <div class="flex flex-col gap-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="relative flex-1 min-w-[160px] max-w-xs">
+              <i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400"></i>
+              <input class="control w-full pl-9 pr-3 py-2 text-sm" data-field="ticketSearch" placeholder="Search…" value="${escapeHtml(state.ticketSearch || '')}" />
+            </div>
+            <select data-field="ticketFilterEmployee" class="control py-2 px-3 text-sm">
+              <option value="">All employees</option>
+              ${employees.map(e => `<option value="${escapeHtml(e.uuid)}" ${state.ticketFilterEmployee === e.uuid ? 'selected' : ''}>${escapeHtml(e.employee_name)}</option>`).join('')}
+            </select>
+            <select data-field="ticketFilterCategory" class="control py-2 px-3 text-sm">
+              <option value="">All categories</option>
+              ${uniqueCategories.map(c => `<option value="${escapeHtml(c)}" ${state.ticketFilterCategory === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+            </select>
+            <select data-field="ticketFilterPriority" class="control py-2 px-3 text-sm">
+              <option value="">All priorities</option>
+              ${['Low','Medium','High','Critical'].map(p => `<option value="${p}" ${state.ticketFilterPriority === p ? 'selected' : ''}>${p}</option>`).join('')}
+            </select>
+            <select data-field="ticketFilterStatus" class="control py-2 px-3 text-sm">
+              <option value="">All statuses</option>
+              ${['Planned','Working','Paused','Completed','Archived'].map(s => `<option value="${s}" ${state.ticketFilterStatus === s ? 'selected' : ''}>${s}</option>`).join('')}
+            </select>
+            <input type="date" data-field="ticketFilterPlanned" value="${escapeHtml(state.ticketFilterPlanned || '')}" class="control py-2 px-3 text-sm" title="Filter by planned date" />
+            <select data-field="ticketSortBy" class="control py-2 px-3 text-sm">
+              <option value="assigned-desc" ${state.ticketSortBy === 'assigned-desc' ? 'selected' : ''}>Assigned: Newest</option>
+              <option value="assigned-asc"  ${state.ticketSortBy === 'assigned-asc'  ? 'selected' : ''}>Assigned: Oldest</option>
+              <option value="planned-asc"   ${state.ticketSortBy === 'planned-asc'   ? 'selected' : ''}>Planned: Soonest</option>
+              <option value="planned-desc"  ${state.ticketSortBy === 'planned-desc'  ? 'selected' : ''}>Planned: Latest</option>
+            </select>
+            ${hasFilters ? `<button data-action="clear-ticket-filters" class="control px-3 py-2 text-xs font-semibold text-rose-600 border-rose-200 hover:bg-rose-50">Clear</button>` : ''}
+          </div>
+          <p class="text-xs text-ink-400">${filtered.length} ticket${filtered.length !== 1 ? 's' : ''} shown</p>
         </div>
       </section>
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
-        ${renderAllTicketsTable(filtered, state.employees)}
+        ${renderAllTicketsTable(filtered, state.employees, state.ticketSortBy)}
       </section>
     </div>
   `;
@@ -335,6 +379,13 @@ async function handleClick(event) {
     return;
   }
 
+  if (action === 'clear-ticket-filters') {
+    state.ticketSearch = ''; state.ticketFilterEmployee = ''; state.ticketFilterCategory = '';
+    state.ticketFilterPriority = ''; state.ticketFilterStatus = ''; state.ticketFilterPlanned = '';
+    state.ticketSortBy = 'assigned-desc';
+    renderApp(); return;
+  }
+
   if (action === 'toggle-emp-sort') { state.empSortByDate = !state.empSortByDate; renderApp(); return; }
 
   if (action === 'clear-emp-filter') { state.empDateFrom = ''; state.empDateTo = ''; renderApp(); return; }
@@ -460,10 +511,8 @@ function handleInput(event) {
   const node = event.target.closest('[data-field]');
   if (!node) return;
   const field = node.dataset.field;
-  if (field === 'ticketSearch') {
-    state.ticketSearch = node.value;
-    renderApp();
-  }
+  const ticketFields = ['ticketSearch','ticketFilterEmployee','ticketFilterCategory','ticketFilterPriority','ticketFilterStatus','ticketFilterPlanned','ticketSortBy'];
+  if (ticketFields.includes(field)) { state[field] = node.value; renderApp(); }
 }
 
 function bindEvents() {

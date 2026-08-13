@@ -271,7 +271,7 @@ export function renderAssignModal(employees = [], preselectedUuid = '') {
   `;
 }
 
-export function renderAllTicketsTable(tickets, employees) {
+export function renderAllTicketsTable(tickets, employees, sortBy = 'assigned-desc') {
   const empMap = Object.fromEntries(employees.map(e => [e.uuid, e.employee_name]));
   if (!tickets.length) {
     return `<div class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-ink-200 bg-ink-50/50 px-6 py-12 text-center"><h3 class="text-sm font-semibold text-ink-800">No tickets found</h3></div>`;
@@ -297,10 +297,17 @@ export function renderAllTicketsTable(tickets, employees) {
     return d.toLocaleDateString(navigator.language, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
   }
 
-  // Group tickets by assigned date, newest first
+  // Sort tickets
+  const sorted = [...tickets].sort((a, b) => {
+    if (sortBy === 'assigned-asc')  return (Number(a.created_timestamp) || 0) - (Number(b.created_timestamp) || 0);
+    if (sortBy === 'planned-asc')   return (a.planned_date || '').localeCompare(b.planned_date || '');
+    if (sortBy === 'planned-desc')  return (b.planned_date || '').localeCompare(a.planned_date || '');
+    return (Number(b.created_timestamp) || 0) - (Number(a.created_timestamp) || 0); // assigned-desc default
+  });
+
+  // Group by assigned date
   const groups = [];
   const seen = new Map();
-  const sorted = [...tickets].sort((a, b) => (Number(b.created_timestamp) || 0) - (Number(a.created_timestamp) || 0));
   for (const t of sorted) {
     const key = assignedDateKey(t.created_timestamp);
     if (!seen.has(key)) { seen.set(key, []); groups.push({ key, items: seen.get(key) }); }
