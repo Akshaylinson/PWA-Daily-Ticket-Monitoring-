@@ -772,6 +772,18 @@ function handleInput(event) {
   if (ticketFields.includes(field)) { state[field] = node.value; renderApp(); }
 }
 
+function handleChange(event) {
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement)) return;
+  if (input.name !== 'employee_uuid') return;
+  const picker = input.closest('[data-employee-picker]');
+  if (!picker) return;
+  const label = picker.querySelector('[data-employee-picker-label]');
+  if (label) label.textContent = input.dataset.display || 'Select employee';
+  const details = picker.querySelector('details');
+  if (details) details.open = false;
+}
+
 function handleSubmit(event) {
   if (event.target.id === 'admin-profile-form') {
     event.preventDefault();
@@ -785,6 +797,7 @@ function handleSubmit(event) {
 function bindEvents() {
   document.addEventListener('click', handleClick);
   document.addEventListener('input', handleInput);
+  document.addEventListener('change', handleChange);
   document.addEventListener('submit', handleSubmit);
   window.addEventListener('hashchange', () => {
     if (!state.session) return;

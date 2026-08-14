@@ -193,11 +193,7 @@ export function renderEditTicketModal(ticket, employees) {
     <form id="edit-ticket-form" data-id="${escapeHtml(ticket.id)}" class="space-y-4">
       <div>
         <label class="mb-2 block text-sm font-semibold text-ink-700">Assign To</label>
-        <select name="employee_uuid" class="control w-full px-4 py-3" required>
-          ${employees.filter(e => e.role !== 'admin').map(emp => `
-            <option value="${escapeHtml(emp.uuid)}" ${emp.uuid === ticket.employee_uuid ? 'selected' : ''}>${escapeHtml(emp.employee_name)} (${escapeHtml(emp.username)})</option>
-          `).join('')}
-        </select>
+        ${renderEmployeePicker(employees, ticket.employee_uuid, { compact: true })}
       </div>
       <div>
         <label class="mb-2 block text-sm font-semibold text-ink-700">Title</label>
@@ -226,6 +222,71 @@ export function renderEditTicketModal(ticket, employees) {
         </div>
       </div>
     </form>
+  `;
+}
+
+function renderEmployeePicker(employees = [], selectedUuid = '', { compact = false } = {}) {
+  const sortedEmployees = [...employees]
+    .filter((emp) => emp.role !== 'admin')
+    .sort((a, b) => a.employee_name.localeCompare(b.employee_name));
+  const heightClass = compact ? 'max-h-[16rem]' : 'max-h-[18rem]';
+  const selectedEmployee = sortedEmployees.find((emp) => String(emp.uuid) === String(selectedUuid));
+  const summaryLabel = selectedEmployee
+    ? `${selectedEmployee.employee_name}${selectedEmployee.username ? ` (${selectedEmployee.username})` : ''}`
+    : 'Select employee';
+
+  return `
+    <div class="employee-picker relative" data-employee-picker>
+      <details class="group relative">
+        <summary class="list-none cursor-pointer rounded-2xl border border-ink-200 bg-white/90 px-4 py-3 shadow-sm transition hover:border-teal-200 hover:shadow-md [&::-webkit-details-marker]:hidden">
+          <div class="flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-ink-400">Select Employee</div>
+              <div data-employee-picker-label class="mt-1 truncate text-sm font-semibold text-ink-900">${escapeHtml(summaryLabel)}</div>
+            </div>
+            <div class="flex items-center gap-2">
+              <div class="rounded-full border border-teal-100 bg-teal-50 px-2 py-0.5 text-[0.65rem] font-semibold text-teal-700">${sortedEmployees.length} available</div>
+              <i data-lucide="chevron-down" class="h-4 w-4 text-ink-400 transition-transform duration-200 group-open:rotate-180"></i>
+            </div>
+          </div>
+        </summary>
+        <div class="absolute left-0 right-0 top-full z-30 mt-2 rounded-2xl border border-ink-200 bg-white/95 p-2 shadow-lg">
+          <div class="${heightClass} overflow-y-auto pr-1 scrollbar-thin">
+            <div class="space-y-2">
+              <label class="block">
+                <input type="radio" name="employee_uuid" value="" data-display="Select employee" class="peer sr-only" ${!selectedUuid ? 'checked' : ''} required />
+                <div class="flex cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-ink-200 bg-ink-50/60 px-3 py-3 transition hover:border-teal-200 hover:bg-teal-50/50 peer-checked:border-teal-300 peer-checked:bg-teal-50">
+                  <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-ink-400 shadow-sm">
+                    <i data-lucide="user-round" class="h-4 w-4"></i>
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <div class="text-sm font-semibold text-ink-900">Select employee</div>
+                    <div class="text-xs text-ink-500">Choose a team member for this ticket</div>
+                  </div>
+                </div>
+              </label>
+              ${sortedEmployees.map((emp, index) => `
+                <label class="block">
+                  <input type="radio" name="employee_uuid" value="${escapeHtml(emp.uuid)}" data-display="${escapeHtml(emp.employee_name || 'Employee')}${emp.username ? ` (${escapeHtml(emp.username)})` : ''}" class="peer sr-only" ${emp.uuid === selectedUuid ? 'checked' : ''} />
+                  <div class="flex cursor-pointer items-center gap-3 rounded-2xl border border-ink-200 bg-white/90 px-3 py-3 transition hover:-translate-y-[1px] hover:border-teal-200 hover:shadow-sm peer-checked:border-teal-300 peer-checked:bg-teal-50/80 peer-checked:shadow-sm">
+                    <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-teal-50 to-blue-50 text-sm font-bold text-teal-700 ring-1 ring-teal-100">
+                      ${escapeHtml((emp.employee_name || 'E').trim().slice(0, 1).toUpperCase())}
+                    </div>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center justify-between gap-2">
+                        <div class="truncate text-sm font-semibold text-ink-900">${escapeHtml(emp.employee_name || 'Employee')}</div>
+                        <span class="flex-shrink-0 rounded-full border border-ink-200 bg-ink-50 px-2 py-0.5 text-[0.65rem] font-semibold text-ink-500">#${String(index + 1).padStart(2, '0')}</span>
+                      </div>
+                      <div class="mt-0.5 truncate text-xs text-ink-500">${escapeHtml(emp.username || '')}</div>
+                    </div>
+                  </div>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      </details>
+    </div>
   `;
 }
 
@@ -260,10 +321,7 @@ export function renderAssignPage(employees = [], tickets = [], preselectedUuid =
           <form id="assign-form" class="space-y-4">
             <div>
               <label class="mb-2 block text-sm font-semibold text-ink-700">Assign To</label>
-              <select name="employee_uuid" class="control w-full px-4 py-3" required>
-                <option value="">Select employee…</option>
-                ${nonAdmins.map(emp => `<option value="${escapeHtml(emp.uuid)}" ${emp.uuid === preselectedUuid ? 'selected' : ''}>${escapeHtml(emp.employee_name)} (${escapeHtml(emp.username)})</option>`).join('')}
-              </select>
+              ${renderEmployeePicker(nonAdmins, preselectedUuid)}
             </div>
             <div>
               <label class="mb-2 block text-sm font-semibold text-ink-700">Title</label>
@@ -334,12 +392,7 @@ export function renderAssignModal(employees = [], preselectedUuid = '') {
     <form id="assign-form" class="space-y-4">
       <div>
         <label class="mb-2 block text-sm font-semibold text-ink-700">Assign To</label>
-        <select name="employee_uuid" class="control w-full px-4 py-3" required>
-          <option value="">Select employee…</option>
-          ${employees.filter(e => e.role !== 'admin').map((emp) => `
-            <option value="${escapeHtml(emp.uuid)}" ${emp.uuid === preselectedUuid ? 'selected' : ''}>${escapeHtml(emp.employee_name)} (${escapeHtml(emp.username)})</option>
-          `).join('')}
-        </select>
+        ${renderEmployeePicker(employees, preselectedUuid, { compact: true })}
       </div>
       <div>
         <label class="mb-2 block text-sm font-semibold text-ink-700">Title</label>
