@@ -1,4 +1,4 @@
-import { escapeHtml, formatDate, formatDateTime, formatMinutes, formatDurationClock } from './utils.js';
+﻿import { escapeHtml, formatDate, formatDateTime, formatMinutes, formatDurationClock } from './utils.js';
 import { PRIORITIES, CATEGORIES } from './constants.js';
 import { statusPill } from './ui.js';
 
@@ -172,7 +172,7 @@ export function renderEmployeeModal(employee = null) {
       `}
       <div>
         <label class="mb-2 block text-sm font-semibold text-ink-700">Role</label>
-        <input name="role" list="role-suggestions" class="control w-full px-4 py-3" value="${escapeHtml(v.role || 'employee')}" placeholder="e.g. employee, HR, CTO…" required />
+        <input name="role" list="role-suggestions" class="control w-full px-4 py-3" value="${escapeHtml(v.role || 'employee')}" placeholder="e.g. employee, HR, CTOâ€¦" required />
         <datalist id="role-suggestions">
           <option value="employee"></option>
           <option value="admin"></option>
@@ -188,12 +188,12 @@ export function renderEmployeeModal(employee = null) {
   `;
 }
 
-export function renderEditTicketModal(ticket, employees) {
+export function renderEditTicketModal(ticket, employees, tickets = []) {
   return `
     <form id="edit-ticket-form" data-id="${escapeHtml(ticket.id)}" class="space-y-4">
       <div>
         <label class="mb-2 block text-sm font-semibold text-ink-700">Assign To</label>
-        ${renderEmployeePicker(employees, ticket.employee_uuid, { compact: true })}
+        ${renderEmployeePicker(employees, tickets, ticket.employee_uuid, { compact: true })}
       </div>
       <div>
         <label class="mb-2 block text-sm font-semibold text-ink-700">Title</label>
@@ -225,15 +225,24 @@ export function renderEditTicketModal(ticket, employees) {
   `;
 }
 
-function renderEmployeePicker(employees = [], selectedUuid = '', { compact = false } = {}) {
+function renderEmployeePicker(employees = [], tickets = [], selectedUuid = '', { compact = false } = {}) {
   const sortedEmployees = [...employees]
     .filter((emp) => emp.role !== 'admin')
     .sort((a, b) => a.employee_name.localeCompare(b.employee_name));
   const heightClass = compact ? 'max-h-[16rem]' : 'max-h-[18rem]';
   const selectedEmployee = sortedEmployees.find((emp) => String(emp.uuid) === String(selectedUuid));
-  const summaryLabel = selectedEmployee
-    ? `${selectedEmployee.employee_name}${selectedEmployee.username ? ` (${selectedEmployee.username})` : ''}`
-    : 'Select employee';
+  const summaryLabel = selectedEmployee ? selectedEmployee.employee_name : 'Select employee';
+  const statsByEmployee = new Map();
+
+  for (const emp of sortedEmployees) {
+    const empTickets = tickets.filter((ticket) => String(ticket.employee_uuid) === String(emp.uuid));
+    const active = empTickets.filter((ticket) => ticket.status === 'Working').length;
+    const pending = empTickets.filter((ticket) => ticket.status === 'Planned' || ticket.status === 'Paused').length;
+    const completed = empTickets.filter((ticket) => ticket.status === 'Completed').length;
+    const total = empTickets.length;
+    const pct = total ? Math.round((completed / total) * 100) : 0;
+    statsByEmployee.set(String(emp.uuid), { active, pending, completed, total, pct });
+  }
 
   return `
     <div class="employee-picker relative" data-employee-picker>
@@ -265,23 +274,35 @@ function renderEmployeePicker(employees = [], selectedUuid = '', { compact = fal
                   </div>
                 </div>
               </label>
-              ${sortedEmployees.map((emp, index) => `
-                <label class="block">
-                  <input type="radio" name="employee_uuid" value="${escapeHtml(emp.uuid)}" data-display="${escapeHtml(emp.employee_name || 'Employee')}${emp.username ? ` (${escapeHtml(emp.username)})` : ''}" class="peer sr-only" ${emp.uuid === selectedUuid ? 'checked' : ''} />
-                  <div class="flex cursor-pointer items-center gap-3 rounded-2xl border border-ink-200 bg-white/90 px-3 py-3 transition hover:-translate-y-[1px] hover:border-teal-200 hover:shadow-sm peer-checked:border-teal-300 peer-checked:bg-teal-50/80 peer-checked:shadow-sm">
-                    <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-teal-50 to-blue-50 text-sm font-bold text-teal-700 ring-1 ring-teal-100">
-                      ${escapeHtml((emp.employee_name || 'E').trim().slice(0, 1).toUpperCase())}
-                    </div>
-                    <div class="min-w-0 flex-1">
-                      <div class="flex items-center justify-between gap-2">
-                        <div class="truncate text-sm font-semibold text-ink-900">${escapeHtml(emp.employee_name || 'Employee')}</div>
-                        <span class="flex-shrink-0 rounded-full border border-ink-200 bg-ink-50 px-2 py-0.5 text-[0.65rem] font-semibold text-ink-500">#${String(index + 1).padStart(2, '0')}</span>
+              ${sortedEmployees.map((emp) => {
+                const stats = statsByEmployee.get(String(emp.uuid)) || { active: 0, pending: 0, completed: 0, total: 0, pct: 0 };
+                return `
+                  <label class="block">
+                    <input type="radio" name="employee_uuid" value="${escapeHtml(emp.uuid)}" data-display="${escapeHtml(emp.employee_name || 'Employee')}" class="peer sr-only" ${emp.uuid === selectedUuid ? 'checked' : ''} />
+                    <div class="flex cursor-pointer items-center gap-3 rounded-2xl border border-ink-200 bg-white/90 px-3 py-3 transition hover:-translate-y-[1px] hover:border-teal-200 hover:shadow-sm peer-checked:border-teal-300 peer-checked:bg-teal-50/80 peer-checked:shadow-sm">
+                      <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-teal-50 to-blue-50 text-sm font-bold text-teal-700 ring-1 ring-teal-100">
+                        ${escapeHtml((emp.employee_name || 'E').trim().slice(0, 1).toUpperCase())}
                       </div>
-                      <div class="mt-0.5 truncate text-xs text-ink-500">${escapeHtml(emp.username || '')}</div>
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center justify-between gap-2">
+                          <div class="truncate text-sm font-semibold text-ink-900">${escapeHtml(emp.employee_name || 'Employee')}</div>
+                          <span class="flex-shrink-0 rounded-full border border-teal-100 bg-teal-50 px-2 py-0.5 text-[0.65rem] font-semibold text-teal-700">${stats.pct}%</span>
+                        </div>
+                        <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-ink-100">
+                          <div class="h-full rounded-full bg-teal-500" style="width:${stats.pct}%"></div>
+                        </div>
+                        <div class="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-[0.65rem] text-ink-500">
+                          <span>${stats.active} active</span>
+                          <span>|</span>
+                          <span>${stats.pending} pending</span>
+                          <span>|</span>
+                          <span>${stats.completed} done</span>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </label>
-              `).join('')}
+                  </label>
+                `;
+              }).join('')}
             </div>
           </div>
         </div>
@@ -321,7 +342,7 @@ export function renderAssignPage(employees = [], tickets = [], preselectedUuid =
           <form id="assign-form" class="space-y-4">
             <div>
               <label class="mb-2 block text-sm font-semibold text-ink-700">Assign To</label>
-              ${renderEmployeePicker(nonAdmins, preselectedUuid)}
+              ${renderEmployeePicker(nonAdmins, tickets, preselectedUuid)}
             </div>
             <div>
               <label class="mb-2 block text-sm font-semibold text-ink-700">Title</label>
@@ -329,7 +350,7 @@ export function renderAssignPage(employees = [], tickets = [], preselectedUuid =
             </div>
             <div>
               <label class="mb-2 block text-sm font-semibold text-ink-700">Description</label>
-              <textarea name="description" class="control min-h-24 w-full px-4 py-3" placeholder="Optional details, context, or instructions…"></textarea>
+              <textarea name="description" class="control min-h-24 w-full px-4 py-3" placeholder="Optional details, context, or instructionsâ€¦"></textarea>
             </div>
             <div class="grid gap-4 md:grid-cols-3">
               <div>
@@ -352,47 +373,31 @@ export function renderAssignPage(employees = [], tickets = [], preselectedUuid =
             </div>
           </form>
         </section>
-        <div class="flex flex-col gap-5">
-          <section class="glass-strong rounded-[1.9rem] p-5">
-            <h3 class="section-label mb-4">Team Workload</h3>
-            ${empStats.length ? `<div class="max-h-[19rem] space-y-2 overflow-y-auto pr-2 scrollbar-thin">${empStats.map(emp => {
-              const pct = emp.total ? Math.round((emp.completed/emp.total)*100) : 0;
-              return `<div class="rounded-xl border border-ink-100 bg-white/80 px-3 py-2.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-sm font-semibold text-ink-900 truncate">${escapeHtml(emp.employee_name)}</span>
-                  <span class="text-xs font-semibold text-teal-700 flex-shrink-0">${pct}%</span>
-                </div>
-                <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-ink-100"><div class="h-full rounded-full bg-teal-500" style="width:${pct}%"></div></div>
-                <div class="mt-1 flex gap-2 text-[0.65rem] text-ink-400"><span>${emp.active} active</span><span>·</span><span>${emp.pending} pending</span><span>·</span><span>${emp.completed} done</span></div>
-              </div>`;
-            }).join('')}</div>` : '<p class="text-sm text-ink-400">No employees yet.</p>'}
-          </section>
-          <section class="glass-strong rounded-[1.9rem] p-5">
-            <h3 class="section-label mb-4">Recent Assignments</h3>
-            ${recent.length ? `<div class="max-h-[19rem] space-y-2 overflow-y-auto pr-2 scrollbar-thin">${recent.map(t=>`
-              <div class="rounded-xl border border-ink-100 bg-white/80 px-3 py-2.5">
-                <div class="flex items-start justify-between gap-2">
-                  <span class="text-sm font-semibold text-ink-900 truncate">${escapeHtml(t.title)}</span>
-                  ${statusPill(t.status)}
-                </div>
-                <div class="mt-1 flex items-center gap-2 text-xs text-ink-400">
-                  <span class="truncate">${escapeHtml(empMap[t.employee_uuid]||'—')}</span><span>·</span>
-                  <span class="rounded-full border px-1.5 py-0.5 text-[0.65rem] font-semibold ${pColors[t.priority]||pColors.Medium}">${escapeHtml(t.priority||'Medium')}</span>
-                </div>
-              </div>`).join('')}</div>` : '<p class="text-sm text-ink-400">No tickets assigned yet.</p>'}
-          </section>
-        </div>
+        <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
+          <h3 class="section-label mb-4">Recent Assignments</h3>
+          ${recent.length ? `<div class="max-h-[38rem] space-y-2 overflow-y-auto pr-2 scrollbar-thin">${recent.map(t=>`
+            <div class="rounded-xl border border-ink-100 bg-white/80 px-3 py-2.5">
+              <div class="flex items-start justify-between gap-2">
+                <span class="text-sm font-semibold text-ink-900 truncate">${escapeHtml(t.title)}</span>
+                ${statusPill(t.status)}
+              </div>
+              <div class="mt-1 flex items-center gap-2 text-xs text-ink-400">
+                <span class="truncate">${escapeHtml(empMap[t.employee_uuid]||'—')}</span><span>·</span>
+                <span class="rounded-full border px-1.5 py-0.5 text-[0.65rem] font-semibold ${pColors[t.priority]||pColors.Medium}">${escapeHtml(t.priority||'Medium')}</span>
+              </div>
+            </div>`).join('')}</div>` : '<p class="text-sm text-ink-400">No tickets assigned yet.</p>'}
+        </section>
       </div>
     </div>
   `;
 }
 
-export function renderAssignModal(employees = [], preselectedUuid = '') {
+export function renderAssignModal(employees = [], tickets = [], preselectedUuid = '') {
   return `
     <form id="assign-form" class="space-y-4">
       <div>
         <label class="mb-2 block text-sm font-semibold text-ink-700">Assign To</label>
-        ${renderEmployeePicker(employees, preselectedUuid, { compact: true })}
+        ${renderEmployeePicker(employees, tickets, preselectedUuid, { compact: true })}
       </div>
       <div>
         <label class="mb-2 block text-sm font-semibold text-ink-700">Title</label>
@@ -423,7 +428,6 @@ export function renderAssignModal(employees = [], preselectedUuid = '') {
     </form>
   `;
 }
-
 export function renderAllTicketsTable(tickets, employees, sortBy = 'assigned-desc') {
   const empMap = Object.fromEntries(employees.map(e => [e.uuid, e.employee_name]));
   if (!tickets.length) {
@@ -431,7 +435,7 @@ export function renderAllTicketsTable(tickets, employees, sortBy = 'assigned-des
   }
 
   function fmtPlanned(val) {
-    if (!val) return '—';
+    if (!val) return 'â€”';
     if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
       const [y, m, d] = val.split('-');
       return new Date(+y, +m - 1, +d).toLocaleDateString(navigator.language, { year: 'numeric', month: 'short', day: 'numeric' });
@@ -478,7 +482,7 @@ export function renderAllTicketsTable(tickets, employees, sortBy = 'assigned-des
     ${items.map(ticket => `
       <tr class="border-t border-ink-100/60 align-top hover:bg-ink-50/40">
         <td class="px-4 py-3 font-semibold text-ink-900">${escapeHtml(ticket.title)}</td>
-        <td class="px-4 py-3 text-ink-600">${escapeHtml(empMap[ticket.employee_uuid] || '—')}</td>
+        <td class="px-4 py-3 text-ink-600">${escapeHtml(empMap[ticket.employee_uuid] || 'â€”')}</td>
         <td class="px-4 py-3">${escapeHtml(ticket.category || 'General')}</td>
         <td class="px-4 py-3">${escapeHtml(ticket.priority || 'Medium')}</td>
         <td class="px-4 py-3">${statusPill(ticket.status)}</td>
@@ -551,7 +555,7 @@ export function renderTeamKPIs(analytics) {
 export function renderAdminAnalyticsPage(adminAnalytics) {
   const { kpis, charts } = adminAnalytics;
   function formatAvgTime(totalSecs) {
-    if (!totalSecs) return '—';
+    if (!totalSecs) return 'â€”';
     const h = Math.floor(totalSecs / 3600);
     const m = Math.floor((totalSecs % 3600) / 60);
     const s = totalSecs % 60;
@@ -604,7 +608,7 @@ export function renderAdminAnalyticsPage(adminAnalytics) {
       <!-- Row 3: Monthly Completions -->
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
         <h2 class="text-xl font-semibold text-ink-900">Monthly Completions (12 months)</h2>
-        <p class="mt-1 text-sm text-ink-500">Tickets completed per month — year-over-year trend.</p>
+        <p class="mt-1 text-sm text-ink-500">Tickets completed per month â€” year-over-year trend.</p>
         <div class="chart-frame mt-4"><canvas id="admin-monthly-completions"></canvas></div>
       </section>
 
@@ -674,7 +678,7 @@ export function renderAdminAnalyticsPage(adminAnalytics) {
       <!-- Employee Productivity Score (multi-line comparison) -->
       <section class="glass-strong rounded-[1.9rem] p-5 md:p-6">
         <h2 class="text-xl font-semibold text-ink-900">Cumulative Productivity Score (Last 30 Days)</h2>
-        <p class="mt-1 text-sm text-ink-500">Each line is one employee. Score = +3 per completion · +1 per hour logged · −1 per overdue ticket. Highest line = best performer.</p>
+        <p class="mt-1 text-sm text-ink-500">Each line is one employee. Score = +3 per completion | +1 per hour logged | -1 per overdue ticket. Highest line = best performer.</p>
         <div class="chart-frame mt-4"><canvas id="admin-prod-score"></canvas></div>
       </section>
 
@@ -816,3 +820,4 @@ export function renderWorkloadChart(employees, tickets) {
     </div>
   `;
 }
+

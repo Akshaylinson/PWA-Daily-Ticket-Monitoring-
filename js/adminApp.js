@@ -573,7 +573,7 @@ async function handleClick(event) {
   if (action === 'edit-ticket') {
     const ticket = state.tickets.find(t => t.id === node.dataset.id);
     if (!ticket) return;
-    openModal(renderModal({ title: 'Edit Ticket', body: renderEditTicketModal(ticket, state.employees), footer: `
+    openModal(renderModal({ title: 'Edit Ticket', body: renderEditTicketModal(ticket, state.employees, state.tickets), footer: `
       <button data-action="close-modal" class="control px-4 py-3 text-sm font-semibold">Cancel</button>
       <button data-action="save-edit-ticket" class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Save Changes</button>
     ` }));
@@ -823,6 +823,7 @@ init().catch(err => {
   console.error('Admin init error:', err);
   if (root) root.innerHTML = `<div class="min-h-screen grid place-items-center p-8 text-center"><div class="glass-strong rounded-[2rem] p-8 max-w-xl"><h1 class="text-2xl font-semibold text-ink-900">Admin panel failed to load</h1><p class="mt-3 text-sm text-ink-600">${escapeHtml(err.message || 'Unexpected error')}</p></div></div>`;
 });
+
 
 
 
