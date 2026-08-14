@@ -496,7 +496,9 @@ function ticketRow(ticket) {
   if (ticket.status !== STATUSES.ARCHIVED) actions.push(`<button data-action="archive-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Archive</button>`);
   actions.push(`<button data-action="duplicate-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Duplicate</button>`);
   actions.push(`<button data-action="edit-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Edit</button>`);
-  actions.push(`<button data-action="delete-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold text-rose-700">Delete</button>`);
+  if (isEmployeeCreated(ticket)) {
+    actions.push(`<button data-action="delete-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold text-rose-700">Delete</button>`);
+  }
   return `
     <tr class="${isAdminAssigned(ticket) ? 'border-t border-amber-200 bg-amber-50/40' : isEmployeeCreated(ticket) ? 'border-t border-emerald-200 bg-emerald-50/40' : 'border-t border-ink-200/80'} align-top">
       <td class="px-4 py-4">
@@ -879,9 +881,15 @@ function ticketModal(ticket = null, mode = 'create') {
             <label class="mb-2 block text-sm font-semibold text-ink-700">Planned Date</label>
             <input name="planned_date" type="date" class="control w-full px-4 py-3" value="${escapeHtml(values.planned_date || tomorrowISO())}" required />
           </div>
+          <div>
+            <label class="mb-2 block text-sm font-semibold text-ink-700">Status</label>
+            <select name="status" class="control w-full px-4 py-3">
+              ${Object.values(STATUSES).map((status) => `<option value="${status}" ${String(values.status || STATUSES.PLANNED) === status ? 'selected' : ''}>${status}</option>`).join('')}
+            </select>
+          </div>
         </div>
         ${renderSubtaskEditor(values.subtasks || [])}
-        <p class="text-sm text-ink-500">This ticket is saved locally in IndexedDB and can be started, paused, resumed, completed, duplicated, or archived later.</p>
+        <p class="text-sm text-ink-500">You can update the ticket status here, including moving it back to Planned, Working, Paused, Completed, or Archived.</p>
       `}
     </form>
   `;
@@ -1917,6 +1925,7 @@ async function handleTicketSave(event) {
     category: normalizeText(data.get('category')) || state.settings.defaultCategory,
     priority: normalizeText(data.get('priority')) || state.settings.defaultPriority,
     planned_date: String(data.get('planned_date') || todayISO()),
+    status: String(data.get('status') || currentTicket?.status || STATUSES.PLANNED),
     subtasks: readSubtasksFromForm(form)
   };
 
@@ -1926,7 +1935,26 @@ async function handleTicketSave(event) {
   }
 
   if (mode === 'edit' && ticketId) {
-    const updated = await updateTicket(ticketId, payload);
+    const nextStatus = payload.status;
+    const fieldChanges = {
+      title: payload.title,
+      description: payload.description,
+      category: payload.category,
+      priority: payload.priority,
+      planned_date: payload.planned_date,
+      subtasks: payload.subtasks
+    };
+
+    let updated = await updateTicket(ticketId, {
+      ...fieldChanges,
+      status: nextStatus,
+      completed_at: nextStatus === STATUSES.COMPLETED ? (currentTicket.completed_at || new Date().toISOString()) : null,
+      archived_at: nextStatus === STATUSES.ARCHIVED ? (currentTicket.archived_at || new Date().toISOString()) : null
+    });
+
+    if (!adminAssignedEdit && nextStatus === STATUSES.ARCHIVED) {
+      updated = await archiveTicket(ticketId);
+    }
     state.tickets = state.tickets.map(t => String(t.id) === String(ticketId) ? updated : t);
     renderApp();
     toast('Ticket updated.', 'success');
@@ -2016,10 +2044,6 @@ async function handleCompletionSave(event) {
   if (!t) { closeModal(); return; }
   const updated = await completeTicket(ticketId, completion);
   state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? updated : x);
-  if (state.settings.autoArchiveCompleted && isAdminAssigned(t)) {
-    const archived = await archiveTicket(ticketId);
-    state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? archived : x);
-  }
   closeModal();
   renderApp();
   toast('Ticket completed.', 'success');
