@@ -513,7 +513,7 @@ function ticketRow(ticket) {
       <td class="px-4 py-4">${escapeHtml(ticket.category || 'General')}</td>
       <td class="px-4 py-4">${escapeHtml(ticket.priority || 'Medium')}</td>
       <td class="px-4 py-4">${statusPill(ticket.status)}</td>
-      <td class="px-4 py-4">${escapeHtml(ticket.planned_date || '—')}</td>
+      <td class="px-4 py-4">${formatDate(ticket.planned_date)}</td>
       <td class="px-4 py-4 font-semibold text-ink-900">${formatMinutes(ticket.total_working_minutes || 0)}</td>
       <td class="px-4 py-4">
         <div class="flex flex-wrap gap-2">${actions.join('')}</div>
@@ -1146,7 +1146,7 @@ function ticketKanbanCard(ticket) {
         </div>
       ` : ''}
       <div class="mt-4 flex items-end justify-between gap-3 text-xs text-ink-500">
-        <span>${escapeHtml(ticket.planned_date || 'No date')}</span>
+        <span>${formatDate(ticket.planned_date)}</span>
         <span class="font-semibold text-ink-900">${formatMinutes(ticket.total_working_minutes || 0)}</span>
       </div>
       <div class="mt-4 flex flex-wrap gap-2">
@@ -1222,7 +1222,7 @@ function adminAssignedSection() {
                 <button data-action="view-ticket" data-id="${ticket.id}" class="text-left font-semibold text-amber-900 hover:text-amber-700 leading-snug">${escapeHtml(ticket.title)}</button>
                 ${statusPill(ticket.status)}
               </div>
-              <div class="mt-1 text-xs text-amber-700/70">${escapeHtml(ticket.category || "General")} &middot; ${escapeHtml(ticket.priority || "Medium")} &middot; ${escapeHtml(ticket.planned_date || "No date")}</div>
+              <div class="mt-1 text-xs text-amber-700/70">${escapeHtml(ticket.category || "General")} &middot; ${escapeHtml(ticket.priority || "Medium")} &middot; ${formatDate(ticket.planned_date)}</div>
               ${isOverdue(ticket) ? `<div class="mt-1">${overdueBadge()}</div>` : ""}
               ${progress ? `<div class="mt-2 text-xs text-amber-700">${progress.done}/${progress.total} subtasks &mdash; ${progress.pct}%</div>` : ""}
               <div class="mt-3 flex flex-wrap gap-2">
@@ -1401,7 +1401,7 @@ function overdueTicketCard(ticket) {
             <button data-action="view-ticket" data-id="${ticket.id}" class="text-left font-semibold text-ink-900 hover:text-rose-700">${escapeHtml(ticket.title)}</button>
             ${overdueBadge()}
           </div>
-          <div class="mt-1 text-xs text-ink-500">${escapeHtml(ticket.category || 'General')} &middot; Planned ${escapeHtml(ticket.planned_date)}</div>
+          <div class="mt-1 text-xs text-ink-500">${escapeHtml(ticket.category || 'General')} &middot; Planned ${formatDate(ticket.planned_date)}</div>
         </div>
         ${statusPill(ticket.status)}
       </div>
