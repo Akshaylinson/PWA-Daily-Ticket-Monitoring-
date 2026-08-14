@@ -140,8 +140,7 @@ function filterTickets(list, filters) {
     const textMatch = !query || ticketText(ticket).includes(query);
     return statusMatch && priorityMatch && categoryMatch && textMatch;
   });
-  const sorted = sortTickets(filtered, filters.sort);
-  return [...sorted.filter(isAdminAssigned), ...sorted.filter(t => !isAdminAssigned(t))];
+  return sortTickets(filtered, filters.sort);
 }
 
 function filterHistory(list, filters) {
@@ -499,12 +498,11 @@ function ticketRow(ticket) {
   actions.push(`<button data-action="edit-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Edit</button>`);
   actions.push(`<button data-action="delete-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold text-rose-700">Delete</button>`);
   return `
-    <tr class="${isAdminAssigned(ticket) ? 'border-t border-amber-200 bg-amber-50/40' : 'border-t border-ink-200/80'} align-top">
+    <tr class="${isAdminAssigned(ticket) ? 'border-t border-amber-200 bg-amber-50/40' : isEmployeeCreated(ticket) ? 'border-t border-emerald-200 bg-emerald-50/40' : 'border-t border-ink-200/80'} align-top">
       <td class="px-4 py-4">
         <div class="flex items-center gap-2 flex-wrap">
           <button data-action="view-ticket" data-id="${ticket.id}" class="text-left font-semibold text-ink-900 hover:text-teal-700">${escapeHtml(ticket.title)}</button>
           ${isOverdue(ticket) ? overdueBadge() : ''}
-          ${isAdminAssigned(ticket) ? `<span class="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wide text-amber-700">Admin Assigned</span>` : ''}
         </div>
         <div class="mt-1 text-xs text-ink-500">${escapeHtml(ticket.description || 'No description yet')}</div>
         ${progress ? `
@@ -2018,7 +2016,7 @@ async function handleCompletionSave(event) {
   if (!t) { closeModal(); return; }
   const updated = await completeTicket(ticketId, completion);
   state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? updated : x);
-  if (state.settings.autoArchiveCompleted && !isAdminAssigned(t)) {
+  if (state.settings.autoArchiveCompleted && isAdminAssigned(t)) {
     const archived = await archiveTicket(ticketId);
     state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? archived : x);
   }
