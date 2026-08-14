@@ -300,7 +300,7 @@ async function pullTickets(sess) {
     const local = localMap.get(String(ticket.id));
     // Never overwrite self-created tickets with remote data
     if (local?.source === 'self') continue;
-    if (!local || !local._dirty) await put(STORES.tickets, { ...ticket, source: 'admin', _dirty: false, _new: false, _deleted: false });
+    if (!local || !local._dirty) await put(STORES.tickets, { ...ticket, source: local?.source || 'admin', _dirty: false, _new: false, _deleted: false });
   }
 }
 

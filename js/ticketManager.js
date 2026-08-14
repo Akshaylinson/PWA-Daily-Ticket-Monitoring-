@@ -148,7 +148,7 @@ async function saveTicket(ticket, historyEntry) {
   normalized.updated_timestamp = Date.now();
   normalized.employee_uuid = normalized.employee_uuid || employeeUuid();
   normalized.assigned_by = normalized.assigned_by || employeeUuid();
-  normalized._dirty = ticket._dirty !== undefined ? ticket._dirty : true;
+  normalized._dirty = true;
   if (ticket._new !== undefined) normalized._new = ticket._new;
   await put(STORES.tickets, normalized);
   if (historyEntry) await recordHistory(historyEntry);
