@@ -1,4 +1,4 @@
-import { APP_NAME, CATEGORIES, DEFAULT_SETTINGS, PRIORITIES, ROUTES, STATUSES, STORES } from './constants.js';
+﻿import { APP_NAME, CATEGORIES, DEFAULT_SETTINGS, PRIORITIES, ROUTES, STATUSES, STORES } from './constants.js';
 import { startAutoSync, syncNow } from './sync.js';
 import { mountWidget, destroyWidget } from './widget.js';
 import { put, clear, getSettingsMap, upsertSettings, upsertPresence } from './db.js';
@@ -598,6 +598,66 @@ function renderSubtaskEditor(subtasks = []) {
   `;
 }
 
+function renderReadonlySubtaskList(subtasks = []) {
+  if (!subtasks.length) {
+    return `
+      <section class="rounded-3xl border border-ink-200 bg-white/80 p-4">
+        <h4 class="font-semibold text-ink-900">Current Subtasks</h4>
+        <p class="mt-2 text-sm text-ink-500">No subtasks have been added to this ticket yet.</p>
+      </section>
+    `;
+  }
+
+  return `
+    <section class="rounded-3xl border border-ink-200 bg-white/80 p-4">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h4 class="font-semibold text-ink-900">Current Subtasks</h4>
+          <p class="mt-1 text-sm text-ink-500">These items are read only on admin-assigned tickets.</p>
+        </div>
+        <div class="rounded-full border border-ink-200 bg-ink-50 px-3 py-1.5 text-xs font-semibold text-ink-600">${subtasks.length} item${subtasks.length === 1 ? '' : 's'}</div>
+      </div>
+      <div class="mt-4 space-y-3">
+        ${subtasks.map((subtask, index) => {
+          const done = Boolean(subtask.done || subtask.completed);
+          const icon = done ? 'check-circle-2' : 'circle';
+          const statusClass = done ? 'text-teal-500' : 'text-ink-400';
+          return `
+            <div class="flex items-start gap-3 rounded-2xl border border-ink-200 bg-ink-50/60 p-3">
+              <div class="mt-0.5 ${statusClass}">
+                <i data-lucide="${icon}" class="h-4 w-4"></i>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="text-sm font-semibold text-ink-900">${escapeHtml(subtask.title || `Subtask ${index + 1}`)}</div>
+                <div class="mt-1 text-xs text-ink-500">${done ? 'Completed' : 'Pending'}</div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </section>
+  `;
+}
+
+function renderSubtaskAppender() {
+  return `
+    <section class="rounded-3xl border border-ink-200 bg-white/80 p-4">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h4 class="font-semibold text-ink-900">Add New Subtasks</h4>
+          <p class="mt-1 text-sm text-ink-500">Use this area to append new subtasks to the admin-assigned ticket.</p>
+        </div>
+        <button type="button" class="control px-3 py-2 text-xs font-semibold" data-subtask-action="add">Add subtask</button>
+      </div>
+      <div class="mt-4 space-y-3" data-subtask-list>
+        <div class="rounded-2xl border border-dashed border-ink-200 bg-ink-50/60 px-4 py-5 text-sm text-ink-500" data-subtask-empty>
+          Add one or more new subtasks to append to this ticket.
+        </div>
+      </div>
+    </section>
+  `;
+}
+
 function subtaskEmptyState() {
   return `
     <div class="rounded-2xl border border-dashed border-ink-200 bg-ink-50/60 px-4 py-5 text-sm text-ink-500" data-subtask-empty>
@@ -757,42 +817,75 @@ function ticketActionFooter(ticket) {
 function ticketModal(ticket = null, mode = 'create') {
   const categories = uniqueCategories();
   const values = ticket || {};
-  const title = mode === 'edit' ? 'Edit Ticket' : 'Create Ticket';
+  const adminAssignedEdit = mode === 'edit' && ticket && isAdminAssigned(ticket);
+  const title = adminAssignedEdit ? 'Add Subtasks' : mode === 'edit' ? 'Edit Ticket' : 'Create Ticket';
   const body = `
     <form id="ticket-form" data-mode="${mode}" data-ticket-id="${values.id || ''}" class="space-y-4">
-      <div class="grid gap-4 md:grid-cols-2">
-        <div class="md:col-span-2">
-          <label class="mb-2 block text-sm font-semibold text-ink-700">Title</label>
-          <input name="title" class="control w-full px-4 py-3" value="${escapeHtml(values.title || '')}" required />
+      ${adminAssignedEdit ? `
+        <div class="rounded-3xl border border-amber-200 bg-amber-50/70 p-4">
+          <h4 class="font-semibold text-amber-900">Admin Assigned Ticket</h4>
+          <p class="mt-1 text-sm text-amber-800">Title, description, category, priority, and planned date are locked for employees. You can only add new subtasks.</p>
         </div>
-        <div class="md:col-span-2">
-          <label class="mb-2 block text-sm font-semibold text-ink-700">Description</label>
-          <textarea name="description" class="control min-h-28 w-full px-4 py-3">${escapeHtml(values.description || '')}</textarea>
+        <div class="grid gap-4 md:grid-cols-2">
+          <div class="md:col-span-2">
+            <label class="mb-2 block text-sm font-semibold text-ink-700">Title</label>
+            <input class="control w-full px-4 py-3 opacity-70" value="${escapeHtml(values.title || '')}" disabled />
+          </div>
+          <div class="md:col-span-2">
+            <label class="mb-2 block text-sm font-semibold text-ink-700">Description</label>
+            <textarea class="control min-h-28 w-full px-4 py-3 opacity-70" disabled>${escapeHtml(values.description || '')}</textarea>
+          </div>
+          <div>
+            <label class="mb-2 block text-sm font-semibold text-ink-700">Category</label>
+            <input class="control w-full px-4 py-3 opacity-70" value="${escapeHtml(values.category || state.settings.defaultCategory)}" disabled />
+          </div>
+          <div>
+            <label class="mb-2 block text-sm font-semibold text-ink-700">Priority</label>
+            <input class="control w-full px-4 py-3 opacity-70" value="${escapeHtml(values.priority || state.settings.defaultPriority)}" disabled />
+          </div>
+          <div>
+            <label class="mb-2 block text-sm font-semibold text-ink-700">Planned Date</label>
+            <input class="control w-full px-4 py-3 opacity-70" value="${escapeHtml(values.planned_date || tomorrowISO())}" disabled />
+          </div>
         </div>
-        <div>
-          <label class="mb-2 block text-sm font-semibold text-ink-700">Category</label>
-          <select name="category" class="control w-full px-4 py-3">
-            ${categories.map((category) => `<option value="${escapeHtml(category)}" ${String(values.category || state.settings.defaultCategory) === category ? 'selected' : ''}>${escapeHtml(category)}</option>`).join('')}
-          </select>
+        ${renderReadonlySubtaskList(values.subtasks || [])}
+        ${renderSubtaskAppender()}
+        <p class="text-sm text-ink-500">Only new subtasks can be added here. Existing details stay locked to the admin assignment.</p>
+      ` : `
+        <div class="grid gap-4 md:grid-cols-2">
+          <div class="md:col-span-2">
+            <label class="mb-2 block text-sm font-semibold text-ink-700">Title</label>
+            <input name="title" class="control w-full px-4 py-3" value="${escapeHtml(values.title || '')}" required />
+          </div>
+          <div class="md:col-span-2">
+            <label class="mb-2 block text-sm font-semibold text-ink-700">Description</label>
+            <textarea name="description" class="control min-h-28 w-full px-4 py-3">${escapeHtml(values.description || '')}</textarea>
+          </div>
+          <div>
+            <label class="mb-2 block text-sm font-semibold text-ink-700">Category</label>
+            <select name="category" class="control w-full px-4 py-3">
+              ${categories.map((category) => `<option value="${escapeHtml(category)}" ${String(values.category || state.settings.defaultCategory) === category ? 'selected' : ''}>${escapeHtml(category)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="mb-2 block text-sm font-semibold text-ink-700">Priority</label>
+            <select name="priority" class="control w-full px-4 py-3">
+              ${PRIORITIES.map((priority) => `<option value="${priority}" ${String(values.priority || state.settings.defaultPriority) === priority ? 'selected' : ''}>${priority}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="mb-2 block text-sm font-semibold text-ink-700">Planned Date</label>
+            <input name="planned_date" type="date" class="control w-full px-4 py-3" value="${escapeHtml(values.planned_date || tomorrowISO())}" required />
+          </div>
         </div>
-        <div>
-          <label class="mb-2 block text-sm font-semibold text-ink-700">Priority</label>
-          <select name="priority" class="control w-full px-4 py-3">
-            ${PRIORITIES.map((priority) => `<option value="${priority}" ${String(values.priority || state.settings.defaultPriority) === priority ? 'selected' : ''}>${priority}</option>`).join('')}
-          </select>
-        </div>
-        <div>
-          <label class="mb-2 block text-sm font-semibold text-ink-700">Planned Date</label>
-          <input name="planned_date" type="date" class="control w-full px-4 py-3" value="${escapeHtml(values.planned_date || tomorrowISO())}" required />
-        </div>
-      </div>
-      ${renderSubtaskEditor(values.subtasks || [])}
-      <p class="text-sm text-ink-500">This ticket is saved locally in IndexedDB and can be started, paused, resumed, completed, duplicated, or archived later.</p>
+        ${renderSubtaskEditor(values.subtasks || [])}
+        <p class="text-sm text-ink-500">This ticket is saved locally in IndexedDB and can be started, paused, resumed, completed, duplicated, or archived later.</p>
+      `}
     </form>
   `;
   const footer = `
     <button data-action="close-modal" class="control px-4 py-3 text-sm font-semibold">Cancel</button>
-    <button data-action="save-ticket" class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">${mode === 'edit' ? 'Save Changes' : 'Create Ticket'}</button>
+    <button data-action="save-ticket" class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">${adminAssignedEdit ? 'Save Subtasks' : mode === 'edit' ? 'Save Changes' : 'Create Ticket'}</button>
   `;
   openModal(renderModal({ title, body, footer }));
 }
@@ -1749,6 +1842,29 @@ async function handleTicketSave(event) {
   const data = new FormData(form);
   const mode = form.getAttribute('data-mode') || 'create';
   const ticketId = form.getAttribute('data-ticket-id') || '';
+  const currentTicket = mode === 'edit' && ticketId
+    ? state.tickets.find((t) => String(t.id) === String(ticketId)) || null
+    : null;
+  const adminAssignedEdit = mode === 'edit' && currentTicket && isAdminAssigned(currentTicket);
+
+  if (adminAssignedEdit) {
+    const newSubtasks = readSubtasksFromForm(form);
+    if (!newSubtasks.length) {
+      toast('Add at least one subtask before saving.', 'warning');
+      return;
+    }
+
+    const existingSubtasks = Array.isArray(currentTicket.subtasks) ? currentTicket.subtasks : [];
+    const updated = await updateTicket(ticketId, {
+      subtasks: [...existingSubtasks, ...newSubtasks]
+    });
+    state.tickets = state.tickets.map((t) => String(t.id) === String(ticketId) ? updated : t);
+    renderApp();
+    toast('Subtasks saved.', 'success');
+    closeModal();
+    return;
+  }
+
   const payload = {
     title: normalizeText(data.get('title')),
     description: normalizeText(data.get('description')),
@@ -1854,7 +1970,7 @@ async function handleCompletionSave(event) {
   if (!t) { closeModal(); return; }
   const updated = await completeTicket(ticketId, completion);
   state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? updated : x);
-  if (state.settings.autoArchiveCompleted) {
+  if (state.settings.autoArchiveCompleted && !isAdminAssigned(t)) {
     const archived = await archiveTicket(ticketId);
     state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? archived : x);
   }
