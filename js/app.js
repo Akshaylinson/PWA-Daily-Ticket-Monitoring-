@@ -495,7 +495,9 @@ function ticketRow(ticket) {
   if (ticket.status !== STATUSES.COMPLETED && ticket.status !== STATUSES.ARCHIVED) actions.push(`<button data-action="complete-ticket" data-id="${ticket.id}" class="rounded-2xl bg-teal-600 px-3 py-2 text-xs font-semibold text-white">Complete</button>`);
   if (ticket.status !== STATUSES.ARCHIVED) actions.push(`<button data-action="archive-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Archive</button>`);
   actions.push(`<button data-action="duplicate-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Duplicate</button>`);
-  actions.push(`<button data-action="edit-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Edit</button>`);
+  if (ticket.status !== STATUSES.COMPLETED && ticket.status !== STATUSES.ARCHIVED) {
+    actions.push(`<button data-action="edit-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Edit</button>`);
+  }
   if (isEmployeeCreated(ticket)) {
     actions.push(`<button data-action="delete-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold text-rose-700">Delete</button>`);
   }
@@ -814,7 +816,12 @@ function ticketActionFooter(ticket) {
   if (ticket.status !== STATUSES.COMPLETED && ticket.status !== STATUSES.ARCHIVED) actions.push(`<button data-action="complete-ticket" data-id="${ticket.id}" class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Complete</button>`);
   if (ticket.status !== STATUSES.ARCHIVED) actions.push(`<button data-action="archive-ticket" data-id="${ticket.id}" class="control px-4 py-3 text-sm font-semibold">Archive</button>`);
   actions.push(`<button data-action="duplicate-ticket" data-id="${ticket.id}" class="control px-4 py-3 text-sm font-semibold">Duplicate for Tomorrow</button>`);
-  actions.push(`<button data-action="edit-ticket" data-id="${ticket.id}" class="control px-4 py-3 text-sm font-semibold">Edit</button>`);
+  if (ticket.status !== STATUSES.COMPLETED && ticket.status !== STATUSES.ARCHIVED) {
+    actions.push(`<button data-action="edit-ticket" data-id="${ticket.id}" class="control px-4 py-3 text-sm font-semibold">Edit</button>`);
+  }
+  if (isEmployeeCreated(ticket)) {
+    actions.push(`<button data-action="delete-ticket" data-id="${ticket.id}" class="control px-4 py-3 text-sm font-semibold text-rose-700">Delete</button>`);
+  }
   return actions.join('');
 }
 
@@ -1113,6 +1120,7 @@ function ticketMiniList(list, emptyTitle, emptyBody, gridClass = 'ticket-mini-gr
         ${ticket.status === STATUSES.PLANNED ? `<button data-action="start-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Start</button>` : ''}
         ${ticket.status === STATUSES.WORKING ? `<button data-action="pause-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Pause</button>` : ''}
         ${ticket.status === STATUSES.PAUSED ? `<button data-action="resume-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Resume</button>` : ''}
+        ${ticket.status !== STATUSES.COMPLETED && ticket.status !== STATUSES.ARCHIVED ? `<button data-action="edit-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Edit</button>` : ''}
       </div>
     </article>
   `).join('')}</div>`;
@@ -1161,7 +1169,7 @@ function ticketKanbanCard(ticket) {
       </div>
       <div class="mt-4 flex flex-wrap gap-2">
         <button data-action="view-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Details</button>
-        <button data-action="edit-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Edit</button>
+        ${ticket.status !== STATUSES.COMPLETED && ticket.status !== STATUSES.ARCHIVED ? `<button data-action="edit-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Edit</button>` : ''}
       </div>
     </article>
   `;
@@ -2181,7 +2189,7 @@ async function processAction(action, id) {
       return;
     case 'edit-ticket': {
       const ticket = findTicket();
-      if (ticket) openTicketEditor(ticket, 'edit');
+      if (ticket && ticket.status !== STATUSES.COMPLETED && ticket.status !== STATUSES.ARCHIVED) openTicketEditor(ticket, 'edit');
       return;
     }
     case 'view-ticket':
