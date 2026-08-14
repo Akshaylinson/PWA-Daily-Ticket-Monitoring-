@@ -2447,10 +2447,32 @@ function bindGlobalEvents() {
   window.addEventListener('hashchange', () => {
     if (state.authenticated) renderApp();
   });
-  window.addEventListener('ewt-sync', (event) => {
+  window.addEventListener('ewt-sync', async (event) => {
     if (!state.authenticated) return;
     if (event.detail?.status === 'error') {
       toast(event.detail?.error || 'Background sync failed.', 'warning');
+    } else if (event.detail?.status === 'synced') {
+      const prevAdminIds = new Set(
+        state.tickets.filter(t => t.source === 'admin').map(t => String(t.id))
+      );
+      const prevSnapshot = JSON.stringify(
+        state.tickets.filter(t => t.source === 'admin')
+          .map(t => ({ id: t.id, status: t.status, title: t.title }))
+      );
+      await loadData();
+      const newAdminTickets = state.tickets.filter(
+        t => t.source === 'admin' && !prevAdminIds.has(String(t.id))
+      );
+      const nextSnapshot = JSON.stringify(
+        state.tickets.filter(t => t.source === 'admin')
+          .map(t => ({ id: t.id, status: t.status, title: t.title }))
+      );
+      if (prevSnapshot !== nextSnapshot) {
+        renderApp();
+        if (newAdminTickets.length) {
+          toast(`${newAdminTickets.length} new ticket${newAdminTickets.length > 1 ? 's' : ''} assigned by admin.`, 'info');
+        }
+      }
     }
   });
   setInterval(() => {

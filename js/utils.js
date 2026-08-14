@@ -30,13 +30,16 @@ export function formatDate(value, locale = navigator.language) {
 }
 
 export function formatDateTime(value, locale = navigator.language) {
-  if (!value) return '—';
+  if (!value) return 'â€”';
   return new Intl.DateTimeFormat(locale, {
+    weekday: 'long',
     year: 'numeric',
-    month: 'short',
+    month: 'long',
     day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit'
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true
   }).format(new Date(value));
 }
 

@@ -1,4 +1,4 @@
-import { escapeHtml, formatDate, formatMinutes, formatDurationClock } from './utils.js';
+import { escapeHtml, formatDate, formatDateTime, formatMinutes, formatDurationClock } from './utils.js';
 import { PRIORITIES, CATEGORIES } from './constants.js';
 import { statusPill } from './ui.js';
 
@@ -690,7 +690,7 @@ export function renderRecordsPage(notes = []) {
                   <div class="min-w-0 flex-1">
                     <div class="font-semibold text-ink-900">${escapeHtml(n.title || 'Untitled')}</div>
                     ${n.description ? `<p class="mt-1 whitespace-pre-wrap text-sm text-ink-600">${escapeHtml(n.description)}</p>` : ''}
-                    <div class="mt-2 text-xs text-ink-400">${escapeHtml(n.created_at ? new Date(n.created_at).toLocaleString() : '')}</div>
+                    <div class="mt-2 text-xs text-ink-400">${escapeHtml(n.created_at ? formatDateTime(n.created_at) : '')}</div>
                   </div>
                   <div class="flex gap-2 flex-shrink-0">
                     <button data-action="edit-record" data-id="${escapeHtml(n.id)}" class="control px-3 py-1.5 text-xs font-semibold">Edit</button>
