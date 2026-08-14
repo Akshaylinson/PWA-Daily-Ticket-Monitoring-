@@ -2,7 +2,7 @@
 import { startAutoSync, syncNow } from './sync.js';
 import { mountWidget, destroyWidget } from './widget.js';
 import { put, clear, getSettingsMap, upsertSettings, upsertPresence } from './db.js';
-import { normalizeTicket, getSubtaskProgress, listTickets, createTicket, updateTicket, deleteTicket, startTicket, pauseTicket, resumeTicket, completeTicket, archiveTicket, duplicateForTomorrow, moveTicketToStatus, toggleSubtask, replaceAllTickets, replaceAllHistory, getHistoryEntries } from './ticketManager.js';
+import { normalizeTicket, getSubtaskProgress, listTickets, createTicket, updateTicket, deleteTicket, startTicket, pauseTicket, resumeTicket, completeTicket, archiveTicket, unarchiveTicket, duplicateForTomorrow, moveTicketToStatus, toggleSubtask, replaceAllTickets, replaceAllHistory, getHistoryEntries } from './ticketManager.js';
 import { listJournalEntries, saveJournalEntry, deleteJournalEntry, replaceAllJournalEntries } from './journalManager.js';
 import { listStickyNotes, saveStickyNote, deleteStickyNote, replaceAllStickyNotes, getStickyNoteColors } from './stickyNotesManager.js';
 import { buildAnalytics, buildStatisticsExport, formatExtremeTicket, buildHeatmapData, buildGoalVsActual, buildTicketAgingData, buildFocusScore, buildCategoryStackedBar, buildCompletionVelocity, buildLongestSession } from './analytics.js';
@@ -493,7 +493,6 @@ function ticketRow(ticket) {
   if (ticket.status === STATUSES.WORKING) actions.push(`<button data-action="pause-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Pause</button>`);
   if (ticket.status === STATUSES.PAUSED) actions.push(`<button data-action="resume-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Resume</button>`);
   if (ticket.status !== STATUSES.COMPLETED && ticket.status !== STATUSES.ARCHIVED) actions.push(`<button data-action="complete-ticket" data-id="${ticket.id}" class="rounded-2xl bg-teal-600 px-3 py-2 text-xs font-semibold text-white">Complete</button>`);
-  if (ticket.status !== STATUSES.ARCHIVED) actions.push(`<button data-action="archive-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Archive</button>`);
   actions.push(`<button data-action="duplicate-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Duplicate</button>`);
   if (ticket.status !== STATUSES.COMPLETED && ticket.status !== STATUSES.ARCHIVED) {
     actions.push(`<button data-action="edit-ticket" data-id="${ticket.id}" class="control px-3 py-2 text-xs font-semibold">Edit</button>`);
@@ -814,7 +813,6 @@ function ticketActionFooter(ticket) {
   if (ticket.status === STATUSES.WORKING) actions.push(`<button data-action="pause-ticket" data-id="${ticket.id}" class="control px-4 py-3 text-sm font-semibold">Pause</button>`);
   if (ticket.status === STATUSES.PAUSED) actions.push(`<button data-action="resume-ticket" data-id="${ticket.id}" class="control px-4 py-3 text-sm font-semibold">Resume</button>`);
   if (ticket.status !== STATUSES.COMPLETED && ticket.status !== STATUSES.ARCHIVED) actions.push(`<button data-action="complete-ticket" data-id="${ticket.id}" class="rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white">Complete</button>`);
-  if (ticket.status !== STATUSES.ARCHIVED) actions.push(`<button data-action="archive-ticket" data-id="${ticket.id}" class="control px-4 py-3 text-sm font-semibold">Archive</button>`);
   actions.push(`<button data-action="duplicate-ticket" data-id="${ticket.id}" class="control px-4 py-3 text-sm font-semibold">Duplicate for Tomorrow</button>`);
   if (ticket.status !== STATUSES.COMPLETED && ticket.status !== STATUSES.ARCHIVED) {
     actions.push(`<button data-action="edit-ticket" data-id="${ticket.id}" class="control px-4 py-3 text-sm font-semibold">Edit</button>`);
@@ -891,12 +889,12 @@ function ticketModal(ticket = null, mode = 'create') {
           <div>
             <label class="mb-2 block text-sm font-semibold text-ink-700">Status</label>
             <select name="status" class="control w-full px-4 py-3">
-              ${Object.values(STATUSES).map((status) => `<option value="${status}" ${String(values.status || STATUSES.PLANNED) === status ? 'selected' : ''}>${status}</option>`).join('')}
+              ${Object.values(STATUSES).filter((status) => status !== STATUSES.ARCHIVED).map((status) => `<option value="${status}" ${String(values.status || STATUSES.PLANNED) === status ? 'selected' : ''}>${status}</option>`).join('')}
             </select>
           </div>
         </div>
         ${renderSubtaskEditor(values.subtasks || [])}
-        <p class="text-sm text-ink-500">You can update the ticket status here, including moving it back to Planned, Working, Paused, Completed, or Archived.</p>
+        <p class="text-sm text-ink-500">You can update the ticket status here, including moving it back to Planned, Working, Paused, or Completed.</p>
       `}
     </form>
   `;
@@ -1543,7 +1541,7 @@ function ticketsPage() {
         <div class="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           <div>
             <h2 class="text-xl font-semibold text-ink-900">Tickets</h2>
-            <p class="mt-1 text-sm text-ink-500">Create, edit, start, pause, resume, complete, duplicate tomorrow, or archive local tickets.</p>
+            <p class="mt-1 text-sm text-ink-500">Create, edit, start, pause, resume, complete, or duplicate tomorrow local tickets.</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <div class="inline-flex rounded-2xl border border-ink-200 bg-white/80 p-1">
@@ -2235,6 +2233,15 @@ async function processAction(action, id) {
       toast('Ticket archived.', 'success');
       return;
     }
+    case 'unarchive-ticket': {
+      const t = findTicket(); if (!t) break;
+      const updated = await unarchiveTicket(ticketId);
+      state.tickets = state.tickets.map(x => String(x.id) === String(ticketId) ? updated : x);
+      renderApp();
+
+      toast('Ticket restored.', 'success');
+      return;
+    }
     case 'duplicate-ticket': {
       const t = findTicket(); if (!t) break;
       await duplicateForTomorrow(ticketId);
@@ -2390,7 +2397,7 @@ async function handleClick(event) {
     })().catch((error) => toast(error.message || 'Export failed.', 'danger'));
     return;
   }
-  if (['new-ticket', 'edit-ticket', 'view-ticket', 'start-ticket', 'pause-ticket', 'resume-ticket', 'complete-ticket', 'archive-ticket', 'duplicate-ticket', 'delete-ticket'].includes(action)) {
+  if (['new-ticket', 'edit-ticket', 'view-ticket', 'start-ticket', 'pause-ticket', 'resume-ticket', 'complete-ticket', 'archive-ticket', 'unarchive-ticket', 'duplicate-ticket', 'delete-ticket'].includes(action)) {
     processAction(action, id).catch((error) => toast(error.message || 'Action failed.', 'danger'));
   }
   if (action === 'reschedule-today') {

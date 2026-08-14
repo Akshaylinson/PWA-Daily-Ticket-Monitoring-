@@ -260,7 +260,7 @@ export function renderSearchBar({ filters = {}, categories = [], prefix = '' } =
       </div>
       <div class="grid gap-2 grid-cols-2 xl:grid-cols-4">
         <select class="control px-3 py-2.5 text-xs" data-field="${fieldName('status')}">
-          ${['All', STATUSES.PLANNED, STATUSES.WORKING, STATUSES.PAUSED, STATUSES.COMPLETED, STATUSES.ARCHIVED].map((item) => `<option value="${escapeHtml(item)}" ${String(filters.status || 'All') === item ? 'selected' : ''}>${escapeHtml(item)}</option>`).join('')}
+          ${['All', STATUSES.PLANNED, STATUSES.WORKING, STATUSES.PAUSED, STATUSES.COMPLETED].map((item) => `<option value="${escapeHtml(item)}" ${String(filters.status || 'All') === item ? 'selected' : ''}>${escapeHtml(item)}</option>`).join('')}
         </select>
         <select class="control px-3 py-2.5 text-xs" data-field="${fieldName('priority')}">
           ${['All', 'Low', 'Medium', 'High', 'Critical'].map((item) => `<option value="${escapeHtml(item)}" ${String(filters.priority || 'All') === item ? 'selected' : ''}>${escapeHtml(item)}</option>`).join('')}

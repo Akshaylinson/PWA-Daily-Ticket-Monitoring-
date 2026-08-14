@@ -379,6 +379,26 @@ export async function archiveTicket(id) {
   });
 }
 
+export async function unarchiveTicket(id) {
+  const ticket = await getTicket(id);
+  if (!ticket || ticket.status !== STATUSES.ARCHIVED) return ticket;
+  ticket.status = STATUSES.PLANNED;
+  ticket.archived_at = null;
+  ticket.completed_at = null;
+  ticket.started_at = null;
+  ticket.paused_at = null;
+  return saveTicket(ticket, {
+    action: 'ticket_unarchived',
+    ticket_id: ticket.id,
+    ticket_title: ticket.title,
+    status: ticket.status,
+    ticket_category: ticket.category,
+    ticket_priority: ticket.priority,
+    duration_minutes: getTicketMinutes(ticket),
+    details: `Restored "${ticket.title}" to Planned.`
+  });
+}
+
 export async function moveTicketToStatus(id, targetStatus) {
   const ticket = await getTicket(id);
   if (!ticket || ticket.status === STATUSES.ARCHIVED) return ticket;
