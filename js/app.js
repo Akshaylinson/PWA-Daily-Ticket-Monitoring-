@@ -282,6 +282,10 @@ function isAdminAssigned(ticket) {
   return ticket.source === 'admin' || (ticket.assigned_by && ticket.assigned_by !== state.session?.uuid);
 }
 
+function isEmployeeCreated(ticket) {
+  return ticket.source === 'self' || (!ticket.source && ticket.assigned_by === state.session?.uuid);
+}
+
 function isOverdue(ticket) {
   const today = todayISO();
   return (
@@ -1240,6 +1244,49 @@ function adminAssignedSection() {
   `;
 }
 
+function employeeCreatedSection() {
+  const created = state.tickets.filter(t => isEmployeeCreated(t) && t.status !== STATUSES.ARCHIVED);
+  if (!created.length) return "";
+  const sorted = [...created.filter(t => t.status !== STATUSES.COMPLETED), ...created.filter(t => t.status === STATUSES.COMPLETED)];
+  return `
+    <section class="glass-strong rounded-[1.9rem] border border-emerald-200 p-5 md:p-6">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div class="flex items-center gap-2">
+            <i data-lucide="sparkles" class="h-5 w-5 text-emerald-600"></i>
+            <h2 class="text-xl font-semibold text-emerald-900">Created by You</h2>
+            <span class="rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-700">${sorted.length}</span>
+          </div>
+          <p class="mt-1 text-sm text-emerald-700/80">These tickets were created by you and stay in your local workspace.</p>
+        </div>
+      </div>
+      <div class="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        ${sorted.map(ticket => {
+          const progress = subtaskProgress(ticket);
+          return `
+            <article class="rounded-[1.5rem] border border-emerald-300 bg-emerald-50/70 p-4">
+              <div class="flex items-start justify-between gap-2">
+                <button data-action="view-ticket" data-id="${ticket.id}" class="text-left font-semibold text-emerald-900 hover:text-emerald-700 leading-snug">${escapeHtml(ticket.title)}</button>
+                ${statusPill(ticket.status)}
+              </div>
+              <div class="mt-1 text-xs text-emerald-700/70">${escapeHtml(ticket.category || "General")} &middot; ${escapeHtml(ticket.priority || "Medium")} &middot; ${formatDate(ticket.planned_date)}</div>
+              ${isOverdue(ticket) ? `<div class="mt-1">${overdueBadge()}</div>` : ""}
+              ${progress ? `<div class="mt-2 text-xs text-emerald-700">${progress.done}/${progress.total} subtasks &mdash; ${progress.pct}%</div>` : ""}
+              <div class="mt-3 flex flex-wrap gap-2">
+                ${ticket.status === STATUSES.PLANNED ? `<button data-action="start-ticket" data-id="${ticket.id}" class="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">Start</button>` : ""}
+                ${ticket.status === STATUSES.WORKING ? `<button data-action="pause-ticket" data-id="${ticket.id}" class="control px-3 py-1.5 text-xs font-semibold">Pause</button>` : ""}
+                ${ticket.status === STATUSES.PAUSED ? `<button data-action="resume-ticket" data-id="${ticket.id}" class="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">Resume</button>` : ""}
+                ${ticket.status !== STATUSES.COMPLETED ? `<button data-action="complete-ticket" data-id="${ticket.id}" class="rounded-xl bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white">Complete</button>` : ""}
+                <button data-action="view-ticket" data-id="${ticket.id}" class="control px-3 py-1.5 text-xs font-semibold">Details</button>
+              </div>
+            </article>
+          `;
+        }).join("")}
+      </div>
+    </section>
+  `;
+}
+
 function dashboardPage() {
   const analytics = state.analytics;
   const kpis = analytics.kpis;
@@ -1310,6 +1357,7 @@ function dashboardPage() {
     <div class="space-y-5">
       ${renderStatCards(cards)}
       ${adminAssignedSection()}
+      ${employeeCreatedSection()}
       <section class="grid gap-5 xl:grid-cols-[1.1fr_0.9fr]">
         <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
           <div class="flex items-center justify-between gap-4">
