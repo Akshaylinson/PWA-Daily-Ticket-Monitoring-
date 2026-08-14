@@ -235,7 +235,9 @@ export function renderAssignPage(employees = [], tickets = [], preselectedUuid =
   const today = new Date().toISOString().slice(0, 10);
   const assignedToday = tickets.filter(t => new Date(Number(t.created_timestamp) || t.created_timestamp).toISOString().slice(0, 10) === today).length;
   const totalPending = tickets.filter(t => ['Planned','Working','Paused'].includes(t.status)).length;
-  const empStats = nonAdmins.map(emp => {
+  const empStats = [...nonAdmins]
+    .sort((a, b) => a.employee_name.localeCompare(b.employee_name))
+    .map(emp => {
     const et = tickets.filter(t => t.employee_uuid === emp.uuid);
     return { ...emp, active: et.filter(t => t.status === 'Working').length, pending: et.filter(t => t.status === 'Planned' || t.status === 'Paused').length, completed: et.filter(t => t.status === 'Completed').length, total: et.length };
   });
@@ -285,7 +287,7 @@ export function renderAssignPage(employees = [], tickets = [], preselectedUuid =
                 <input name="planned_date" type="date" class="control w-full px-4 py-3" required />
               </div>
             </div>
-            <div class="pt-1">
+            <div class="pt-1 flex justify-end">
               <button data-action="save-assign" type="button" class="btn-primary rounded-2xl px-5 py-3 text-sm font-semibold text-white inline-flex items-center gap-2">
                 <i data-lucide="ticket-plus" class="h-4 w-4"></i> Assign Ticket
               </button>
@@ -295,7 +297,7 @@ export function renderAssignPage(employees = [], tickets = [], preselectedUuid =
         <div class="flex flex-col gap-5">
           <section class="glass-strong rounded-[1.9rem] p-5">
             <h3 class="section-label mb-4">Team Workload</h3>
-            ${empStats.length ? `<div class="space-y-2">${empStats.map(emp => {
+            ${empStats.length ? `<div class="max-h-[19rem] space-y-2 overflow-y-auto pr-2 scrollbar-thin">${empStats.map(emp => {
               const pct = emp.total ? Math.round((emp.completed/emp.total)*100) : 0;
               return `<div class="rounded-xl border border-ink-100 bg-white/80 px-3 py-2.5">
                 <div class="flex items-center justify-between gap-2">
@@ -309,7 +311,7 @@ export function renderAssignPage(employees = [], tickets = [], preselectedUuid =
           </section>
           <section class="glass-strong rounded-[1.9rem] p-5">
             <h3 class="section-label mb-4">Recent Assignments</h3>
-            ${recent.length ? `<div class="space-y-2">${recent.map(t=>`
+            ${recent.length ? `<div class="max-h-[19rem] space-y-2 overflow-y-auto pr-2 scrollbar-thin">${recent.map(t=>`
               <div class="rounded-xl border border-ink-100 bg-white/80 px-3 py-2.5">
                 <div class="flex items-start justify-between gap-2">
                   <span class="text-sm font-semibold text-ink-900 truncate">${escapeHtml(t.title)}</span>
