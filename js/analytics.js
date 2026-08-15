@@ -287,7 +287,7 @@ export function buildLongestSession(tickets) {
 }
 
 export function buildAnalytics(tickets = [], settings = {}, presence = []) {
-  const normalized = tickets.map(normalizeTicket);
+  const normalized = tickets.filter(Boolean).map(normalizeTicket);
   const now = new Date();
   const today = todayISO(now);
   const missedTickets = normalized.filter((ticket) =>

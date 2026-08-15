@@ -40,6 +40,7 @@ function computeSubtaskProgress(subtasks = []) {
 }
 
 export function normalizeTicket(ticket = {}) {
+  if (!ticket || typeof ticket !== 'object') ticket = {};
   const subtasks = asArray(ticket.subtasks)
     .map(normalizeSubtask)
     .filter((st) => st.title || st.done || st.completed);
@@ -156,7 +157,7 @@ async function saveTicket(ticket, historyEntry) {
 }
 
 export async function listTickets() {
-  return (await getAll(STORES.tickets)).map(normalizeTicket).filter((ticket) => !ticket._deleted);
+  return (await getAll(STORES.tickets)).filter(Boolean).map(normalizeTicket).filter((ticket) => !ticket._deleted);
 }
 
 export async function getTicket(id) {

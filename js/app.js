@@ -2566,7 +2566,7 @@ function bindGlobalEvents() {
   window.addEventListener('ewt-sync', async (event) => {
     if (!state.authenticated) return;
     if (event.detail?.status === 'error') {
-      toast(event.detail?.error || 'Background sync failed.', 'warning');
+      // Silently ignore sync errors — app works fully offline/without backend
     } else if (event.detail?.status === 'synced') {
       const prevAdminIds = new Set(
         state.tickets.filter(t => t.source === 'admin').map(t => String(t.id))
@@ -2599,6 +2599,10 @@ function bindGlobalEvents() {
 async function init() {
   updateAuthStateFromSession();
   if ('serviceWorker' in navigator) {
+    // Unregister all old service workers to force fresh JS files to load.
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    for (const reg of registrations) await reg.unregister();
+    // Re-register with the updated service worker.
     navigator.serviceWorker
       .register('./service-worker.js', { updateViaCache: 'none' })
       .then((registration) => registration.update().catch(() => {}))

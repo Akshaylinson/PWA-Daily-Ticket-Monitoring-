@@ -34,7 +34,7 @@ function toPresenceDateSet(presenceEntries = []) {
 // A day is clear if: no tickets had planned_date === that day with status not completed/archived,
 // OR the employee completed everything planned for that day.
 export function computeClearDays(tickets, presenceEntries = []) {
-  const normalized = tickets.map(normalizeTicket);
+  const normalized = tickets.filter(Boolean).map(normalizeTicket);
   const today = todayISO();
   const presenceDays = [...toPresenceDateSet(presenceEntries)]
     .filter((date) => date < today)
@@ -110,7 +110,7 @@ export function computeStreaks(clearDays) {
 // Count tickets completed in a single day (max across all days)
 function maxCompletedInOneDay(tickets) {
   const map = new Map();
-  tickets.map(normalizeTicket).forEach((ticket) => {
+  tickets.filter(Boolean).map(normalizeTicket).forEach((ticket) => {
     if (ticket.status === STATUSES.COMPLETED && ticket.completed_at) {
       const key = isoDate(new Date(ticket.completed_at));
       map.set(key, (map.get(key) || 0) + 1);
@@ -121,7 +121,7 @@ function maxCompletedInOneDay(tickets) {
 
 // Check if completion rate was 100% for any 7-day window
 function hadPerfectWeek(tickets) {
-  const normalized = tickets.map(normalizeTicket);
+  const normalized = tickets.filter(Boolean).map(normalizeTicket);
   const today = todayISO();
   const plannedMap = new Map();
   const completedMap = new Map();
@@ -146,7 +146,7 @@ function hadPerfectWeek(tickets) {
 
 // Count days with zero overdue tickets in last 14 days
 function noOverdueDays(tickets, days = 14) {
-  const normalized = tickets.map(normalizeTicket);
+  const normalized = tickets.filter(Boolean).map(normalizeTicket);
   const cursor = new Date();
   cursor.setDate(cursor.getDate() - days);
   const range = daysBetween(isoDate(cursor), isoDate(new Date(Date.now() - 86400000)));
@@ -230,7 +230,7 @@ export function computeBadges(tickets, clearDays, streaks) {
 
 export function isClearToday(tickets) {
   const today = todayISO();
-  const normalized = tickets.map(normalizeTicket);
+  const normalized = tickets.filter(Boolean).map(normalizeTicket);
   const todayTickets = normalized.filter(
     (t) => t.planned_date === today && t.status !== STATUSES.ARCHIVED
   );

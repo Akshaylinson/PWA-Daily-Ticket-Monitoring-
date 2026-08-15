@@ -72,7 +72,7 @@ async function backgroundSync({ emitEvent = true } = {}) {
   } catch (error) {
     console.warn('Background sync failed:', error);
     if (emitEvent) dispatchSyncEvent('error', { error: error.message || 'Sync failed.' });
-    throw error;
+    // Do NOT re-throw — a sync failure must never crash the app or break button handlers.
   } finally {
     syncRunning = false;
   }
@@ -121,7 +121,7 @@ async function pushEmployees() {
 async function pushTickets(sess) {
   const tickets = await getAll(STORES.tickets);
   let failed = false;
-  for (const ticket of tickets.filter((item) => item._dirty && item.source !== 'self')) {
+  for (const ticket of tickets.filter((item) => item && item._dirty && item.source !== 'self')) {
     try {
       if (ticket._deleted) {
         if (!ticket._new) ok(await apiDeleteTicket({ id: ticket.id }));
@@ -149,7 +149,7 @@ async function pushHistory(sess) {
   const entries = await getAll(STORES.history);
   const selfTicketIds = new Set(
     (await getAll(STORES.tickets))
-      .filter((ticket) => ticket.source === 'self')
+      .filter((ticket) => ticket && ticket.source === 'self')
       .map((ticket) => String(ticket.id))
   );
   let failed = false;
@@ -295,8 +295,11 @@ async function pullTickets(sess) {
   const isAdmin = String(sess?.role || '').toLowerCase() === 'admin';
   const res = isAdmin ? ok(await apiGetAllTickets()) : ok(await apiGetTickets());
   const remote = res.tickets || [];
-  const localMap = new Map((await getAll(STORES.tickets)).map((ticket) => [String(ticket.id), ticket]));
+  const localMap = new Map(
+    (await getAll(STORES.tickets)).filter(Boolean).map((ticket) => [String(ticket.id), ticket])
+  );
   for (const ticket of remote) {
+    if (!ticket) continue;
     const local = localMap.get(String(ticket.id));
     // Never overwrite self-created tickets with remote data
     if (local?.source === 'self') continue;
