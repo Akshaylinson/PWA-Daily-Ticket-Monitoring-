@@ -487,10 +487,10 @@ export function buildAdminAnalytics(employees, tickets) {
     for (let i = 11; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       const label = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' }).format(d);
-      const monthStr = toDateInputValue(d).slice(0, 7);
+      const monthStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       const count = allNormalized.filter(t =>
         t.status === STATUSES.COMPLETED && t.completed_at &&
-        toDateInputValue(new Date(t.completed_at)).slice(0, 7) === monthStr
+        String(t.completed_at).slice(0, 7) === monthStr
       ).length;
       labels.push(label); values.push(count);
     }
@@ -503,11 +503,11 @@ export function buildAdminAnalytics(employees, tickets) {
     for (let i = 11; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       const label = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' }).format(d);
-      const monthStr = toDateInputValue(d).slice(0, 7);
+      const monthStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       let mins = 0;
       allNormalized.forEach(t => {
-        normalizeTicket(t).sessions.forEach(s => {
-          if (s.start && toDateInputValue(new Date(s.start)).slice(0, 7) === monthStr)
+        (t.sessions || []).forEach(s => {
+          if (s.start && String(s.start).slice(0, 7) === monthStr)
             mins += s.duration || 0;
         });
       });

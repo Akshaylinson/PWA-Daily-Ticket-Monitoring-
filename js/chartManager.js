@@ -123,14 +123,16 @@ export function renderChart(target, spec) {
   const baseOptions = themeConfig(spec.type, spec.labels || [], spec.data || [], spec.options || {});
   const finalOptions = {
     ...baseOptions,
-    ...spec.options
-  };
-  if (baseOptions.plugins || spec.options?.plugins) {
-    finalOptions.plugins = {
+    ...spec.options,
+    plugins: {
       ...(baseOptions.plugins || {}),
       ...(spec.options?.plugins || {})
-    };
-  }
+    },
+    scales: {
+      ...(baseOptions.scales || {}),
+      ...(spec.options?.scales || {})
+    }
+  };
   if (isPielike) {
     finalOptions.plugins = {
       ...finalOptions.plugins,
@@ -147,13 +149,6 @@ export function renderChart(target, spec) {
     };
     finalOptions.layout = { padding: 8 };
   }
-  if (baseOptions.scales || spec.options?.scales) {
-    finalOptions.scales = {
-      ...(baseOptions.scales || {}),
-      ...(spec.options?.scales || {})
-    };
-  }
-
   const chart = new Chart(context, {
     type: spec.type,
     data: {
