@@ -301,15 +301,15 @@ function overdueBadge() {
 
 function adminAssignedTickets() {
   return state.tickets.filter((ticket) =>
+    ticket.status !== STATUSES.COMPLETED &&
     ticket.status !== STATUSES.ARCHIVED &&
     isAdminAssigned(ticket)
   );
 }
 
-function todayEmployeePlannedTickets() {
-  const today = todayISO();
+function employeeCreatedTickets() {
   return state.tickets.filter((ticket) =>
-    ticket.planned_date === today &&
+    ticket.status !== STATUSES.COMPLETED &&
     ticket.status !== STATUSES.ARCHIVED &&
     isEmployeeCreated(ticket)
   );
@@ -1251,7 +1251,7 @@ function adminAssignedSection() {
             <h2 class="text-xl font-semibold text-amber-900">Assigned by Admin</h2>
             <span class="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-700">${sorted.length}</span>
           </div>
-          <p class="mt-1 text-sm text-amber-700/80">These tickets were assigned to you by the admin. They stay visible for every status and are sorted by planned date.</p>
+          <p class="mt-1 text-sm text-amber-700/80">Tickets assigned to you by the admin that are not yet completed.</p>
         </div>
       </div>
       <div class="mt-4">
@@ -1279,25 +1279,24 @@ function adminAssignedSection() {
           `;
         }).join("")}
           </div>
-        ` : renderEmptyState('No admin-assigned tickets today', 'You do not have any tickets assigned by the admin for today.')}
+        ` : renderEmptyState('No pending admin-assigned tickets', 'All admin-assigned tickets are completed or none have been assigned yet.')}
       </div>
     </section>
   `;
 }
 
 function employeeCreatedSection() {
-  const created = todayEmployeePlannedTickets();
-  const sorted = [...created.filter(t => t.status !== STATUSES.COMPLETED), ...created.filter(t => t.status === STATUSES.COMPLETED)];
+  const sorted = employeeCreatedTickets();
   return `
     <section class="glass-strong rounded-[1.9rem] border border-emerald-200 p-5 md:p-6">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div class="flex items-center gap-2">
             <i data-lucide="sparkles" class="h-5 w-5 text-emerald-600"></i>
-            <h2 class="text-xl font-semibold text-emerald-900">Planned by You Today</h2>
+            <h2 class="text-xl font-semibold text-emerald-900">Planned by You</h2>
             <span class="rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-700">${sorted.length}</span>
           </div>
-          <p class="mt-1 text-sm text-emerald-700/80">These tickets were planned by you for today.</p>
+          <p class="mt-1 text-sm text-emerald-700/80">Your tickets that are not yet completed.</p>
         </div>
       </div>
       <div class="mt-4">
@@ -1325,7 +1324,7 @@ function employeeCreatedSection() {
           `;
         }).join("")}
           </div>
-        ` : renderEmptyState('No planned tickets for today', 'Plan a ticket for today and it will appear here.')}
+        ` : renderEmptyState('No active tickets', 'Create a ticket and it will appear here.')}
       </div>
     </section>
   `;
