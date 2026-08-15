@@ -299,6 +299,22 @@ function overdueBadge() {
   return `<span class="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wide text-rose-600"><i data-lucide="alert-circle" class="h-3 w-3"></i>Overdue</span>`;
 }
 
+function adminAssignedTickets() {
+  return state.tickets.filter((ticket) =>
+    ticket.status !== STATUSES.ARCHIVED &&
+    isAdminAssigned(ticket)
+  );
+}
+
+function todayEmployeePlannedTickets() {
+  const today = todayISO();
+  return state.tickets.filter((ticket) =>
+    ticket.planned_date === today &&
+    ticket.status !== STATUSES.ARCHIVED &&
+    isEmployeeCreated(ticket)
+  );
+}
+
 function todayTickets() {
   const today = todayISO();
   const current = workingTicket();
@@ -1214,9 +1230,18 @@ function ticketKanbanBoard(list) {
 }
 
 function adminAssignedSection() {
-  const assigned = state.tickets.filter(t => isAdminAssigned(t) && t.status !== STATUSES.ARCHIVED);
-  if (!assigned.length) return "";
-  const sorted = [...assigned.filter(t => t.status !== STATUSES.COMPLETED), ...assigned.filter(t => t.status === STATUSES.COMPLETED)];
+  const assigned = adminAssignedTickets();
+  const statusOrder = {
+    [STATUSES.PLANNED]: 0,
+    [STATUSES.WORKING]: 1,
+    [STATUSES.PAUSED]: 2,
+    [STATUSES.COMPLETED]: 3
+  };
+  const sorted = [...assigned].sort((a, b) =>
+    String(a.planned_date || '').localeCompare(String(b.planned_date || '')) ||
+    (statusOrder[a.status] ?? 99) - (statusOrder[b.status] ?? 99) ||
+    (b.created_timestamp || 0) - (a.created_timestamp || 0)
+  );
   return `
     <section class="glass-strong rounded-[1.9rem] border border-amber-200 p-5 md:p-6">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1226,11 +1251,13 @@ function adminAssignedSection() {
             <h2 class="text-xl font-semibold text-amber-900">Assigned by Admin</h2>
             <span class="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-700">${sorted.length}</span>
           </div>
-          <p class="mt-1 text-sm text-amber-700/80">These tickets were assigned to you by the admin and are synced from Google Sheets.</p>
+          <p class="mt-1 text-sm text-amber-700/80">These tickets were assigned to you by the admin. They stay visible for every status and are sorted by planned date.</p>
         </div>
       </div>
-      <div class="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        ${sorted.map(ticket => {
+      <div class="mt-4">
+        ${sorted.length ? `
+          <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            ${sorted.map(ticket => {
           const progress = subtaskProgress(ticket);
           return `
             <article class="rounded-[1.5rem] border border-amber-300 bg-amber-50/70 p-4">
@@ -1251,14 +1278,15 @@ function adminAssignedSection() {
             </article>
           `;
         }).join("")}
+          </div>
+        ` : renderEmptyState('No admin-assigned tickets today', 'You do not have any tickets assigned by the admin for today.')}
       </div>
     </section>
   `;
 }
 
 function employeeCreatedSection() {
-  const created = state.tickets.filter(t => isEmployeeCreated(t) && t.status !== STATUSES.ARCHIVED);
-  if (!created.length) return "";
+  const created = todayEmployeePlannedTickets();
   const sorted = [...created.filter(t => t.status !== STATUSES.COMPLETED), ...created.filter(t => t.status === STATUSES.COMPLETED)];
   return `
     <section class="glass-strong rounded-[1.9rem] border border-emerald-200 p-5 md:p-6">
@@ -1266,14 +1294,16 @@ function employeeCreatedSection() {
         <div>
           <div class="flex items-center gap-2">
             <i data-lucide="sparkles" class="h-5 w-5 text-emerald-600"></i>
-            <h2 class="text-xl font-semibold text-emerald-900">Created by You</h2>
+            <h2 class="text-xl font-semibold text-emerald-900">Planned by You Today</h2>
             <span class="rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-700">${sorted.length}</span>
           </div>
-          <p class="mt-1 text-sm text-emerald-700/80">These tickets were created by you and stay in your local workspace.</p>
+          <p class="mt-1 text-sm text-emerald-700/80">These tickets were planned by you for today.</p>
         </div>
       </div>
-      <div class="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        ${sorted.map(ticket => {
+      <div class="mt-4">
+        ${sorted.length ? `
+          <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            ${sorted.map(ticket => {
           const progress = subtaskProgress(ticket);
           return `
             <article class="rounded-[1.5rem] border border-emerald-300 bg-emerald-50/70 p-4">
@@ -1294,6 +1324,8 @@ function employeeCreatedSection() {
             </article>
           `;
         }).join("")}
+          </div>
+        ` : renderEmptyState('No planned tickets for today', 'Plan a ticket for today and it will appear here.')}
       </div>
     </section>
   `;
@@ -1302,7 +1334,7 @@ function employeeCreatedSection() {
 function dashboardPage() {
   const analytics = state.analytics;
   const kpis = analytics.kpis;
-  const adminAssignedCount = state.tickets.filter(t => isAdminAssigned(t) && t.status !== STATUSES.ARCHIVED).length;
+  const adminAssignedCount = adminAssignedTickets().length;
   const cards = [
     { label: 'Assigned by Admin', value: adminAssignedCount, icon: 'user-check', helper: 'Tickets assigned to you' },
     { label: 'Today Planned', value: kpis.plannedToday, icon: 'calendar-days', helper: 'Tickets planned for today' },
