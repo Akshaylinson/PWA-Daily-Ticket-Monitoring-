@@ -319,7 +319,7 @@ function todayTickets() {
   const today = todayISO();
   const current = workingTicket();
   return {
-    planned: state.tickets.filter((ticket) => ticket.status === STATUSES.PLANNED && ticket.planned_date === today),
+    planned: state.tickets.filter((ticket) => ticket.status === STATUSES.PLANNED && (ticket.planned_date === today || isAdminAssigned(ticket))),
     working: state.tickets.filter((ticket) => ticket.status === STATUSES.WORKING),
     paused: state.tickets.filter((ticket) => ticket.status === STATUSES.PAUSED),
     completed: state.tickets.filter((ticket) => ticket.completed_at && todayISO(ticket.completed_at) === today),
@@ -1119,7 +1119,7 @@ function historyTable(list) {
 function ticketMiniList(list, emptyTitle, emptyBody, gridClass = 'ticket-mini-grid') {
   if (!list.length) return renderEmptyState(emptyTitle, emptyBody);
   return `<div class="${gridClass}">${list.map((ticket) => `
-    <article class="ticket-mini-card rounded-[1.6rem] border ${isAdminAssigned(ticket) ? 'border-amber-300 bg-amber-50/60' : 'border-ink-200 bg-white/80'} p-4 shadow-sm">
+    <article class="ticket-mini-card rounded-[1.6rem] border ${isAdminAssigned(ticket) ? 'border-amber-300 bg-amber-50/60' : 'border-emerald-300 bg-emerald-50/60'} p-4 shadow-sm">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <button data-action="view-ticket" data-id="${ticket.id}" class="ticket-mini-title text-left font-semibold text-ink-900 hover:text-teal-700">${escapeHtml(ticket.title)}</button>
         ${statusPill(ticket.status)}
@@ -1552,11 +1552,11 @@ function todayPage() {
       <section class="space-y-5">
         <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
           <h2 class="text-xl font-semibold text-ink-900">Planned for Today</h2>
-          <div class="mt-4">${ticketMiniList(data.planned, 'Nothing planned for today', 'Create or duplicate tickets for today.', 'grid gap-3 md:grid-cols-2')}</div>
+          <div class="mt-4">${ticketMiniList(data.planned, 'Nothing planned for today', 'Create or duplicate tickets for today.', 'grid gap-3 sm:grid-cols-2 xl:grid-cols-3')}</div>
         </div>
         <div class="glass-strong rounded-[1.9rem] p-5 md:p-6">
           <h2 class="text-xl font-semibold text-ink-900">Completed Today</h2>
-          <div class="mt-4">${ticketMiniList(data.completed, 'Nothing completed yet', 'Finish a task to see it here.', 'grid gap-3 md:grid-cols-2')}</div>
+          <div class="mt-4">${ticketMiniList(data.completed, 'Nothing completed yet', 'Finish a task to see it here.', 'grid gap-3 sm:grid-cols-2 xl:grid-cols-3')}</div>
         </div>
       </section>
     </div>
