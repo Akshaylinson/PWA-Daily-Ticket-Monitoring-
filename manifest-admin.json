@@ -1,0 +1,24 @@
+{
+  "name": "EWT Admin Panel",
+  "short_name": "EWT Admin",
+  "description": "Admin panel for Employee Work Tracker — manage employees, assign tickets, and view team analytics.",
+  "start_url": "./admin.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fff7ed",
+  "theme_color": "#f97316",
+  "icons": [
+    {
+      "src": "./assets/icons/icon-admin-192.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icons/icon-admin-512.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
